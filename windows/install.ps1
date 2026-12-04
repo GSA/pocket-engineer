@@ -77,18 +77,16 @@ function Ensure-Ubuntu {
 function Read-Choices {
     Say ''
     Say 'Which AI assistant do you want? Both use GSA''s USAi models.' 'Cyan'
-    Say '  1. Pi'
-    Say '  2. GitHub Copilot CLI'
+    Say '  1. GitHub Copilot CLI'
+    Say '  2. Pi (needs a bit more setup)'
     Say '  3. Both'
     do { $answer = (Read-Host 'Type 1, 2 or 3 (press Enter for 1)').Trim() }
     until ($answer -in '', '1', '2', '3')
-    $choices = @(switch ($answer) { '2' { @('copilot') } '3' { @('pi', 'copilot') } default { @('pi') } })
+    $choices = @(switch ($answer) { '2' { @('pi') } '3' { @('copilot', 'pi') } default { @('copilot') } })
     Say ''
     Say 'Optional: AI usage dashboard (AgentsView)' 'Cyan'
-    Say 'A web page, opened from a desktop shortcut, that lists your past Pi and Copilot'
-    Say 'sessions and shows how many tokens you have used. It runs only on this PC and'
-    Say 'reads the session history Pi and Copilot already keep; nothing is sent anywhere.'
-    Say 'You do not need it to use Pi or Copilot.'
+    Say 'Opens a local web page to view past Pi and Copilot sessions and token usage.'
+    Say 'Runs only on this PC and is not needed to use Pi or Copilot.'
     if ((Read-Host 'Install the AI usage dashboard? [y/N]').Trim() -match '^(y|yes)$') { $choices += 'agentsview' }
     return $choices
 }

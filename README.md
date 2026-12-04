@@ -3,7 +3,7 @@
 Installs an AI assistant that uses GSA's USAi models on your Windows PC with one double-click.
 You choose:
 
-- **Pi**, **GitHub Copilot CLI**, or both
+- **GitHub Copilot CLI** (the default), **Pi** (needs a bit more setup), or both
 - **AI usage dashboard** (optional): lists your past AI sessions and how much you have used
 
 Everything runs privately on your PC inside Ubuntu, a Linux system that
@@ -25,7 +25,7 @@ Windows runs in the background (WSL).
    restart, then double-click **Install Engineer** again.
 4. Create an Ubuntu user name and password when asked. They are separate from
    your Windows login. **Remember the password**: the installer may ask for it.
-5. Choose Pi, Copilot or both, then choose whether to add the AI usage dashboard.
+5. Choose Copilot (press Enter), Pi or both, then choose whether to add the AI usage dashboard.
 6. Paste your USAi key when asked (right-click pastes; the key stays hidden),
    then press **Enter**.
 
