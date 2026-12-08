@@ -2,9 +2,11 @@
 # Started by "Install Engineer.cmd". Safe to run again; it picks up where it left off.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'zscaler.ps1')
 
 $Here = $PSScriptRoot
-$LinuxSource = Join-Path (Split-Path $Here -Parent) 'linux'
+$InstallerFolder = Split-Path $Here -Parent
+$LinuxSource = Join-Path $InstallerFolder 'linux'
 
 function Copy-Scripts {
     New-Item -ItemType Directory -Force -Path $EngineerHome | Out-Null
@@ -93,7 +95,7 @@ function Read-Choices {
 
 function Install-Tools([string]$Distro, [string[]]$Choices) {
     Say ''
-    Say 'Step 3: installing your choices inside Ubuntu. This takes a few minutes.' 'Cyan'
+    Say 'Step 4: installing your choices inside Ubuntu. This takes a few minutes.' 'Cyan'
     Say 'Ubuntu may ask for your Ubuntu password.'
     $source = Get-LinuxOutput $Distro "wslpath -a '$LinuxSource'"
     if (-not $source) { Fail 'Could not find the installer files. Unzip the whole download, then run "Install Engineer" again.' }
@@ -102,7 +104,7 @@ function Install-Tools([string]$Distro, [string[]]$Choices) {
         Fail 'Engineer did not finish installing. Read the message above, then run "Install Engineer" again.'
     }
     Say ''
-    Say 'Step 4: your USAi key.' 'Cyan'
+    Say 'Step 5: your USAi key.' 'Cyan'
     Say 'Copy your key from the USAi website. Right-click pastes in this window; the key stays hidden.'
     if ((Invoke-Linux $Distro "$Launcher ensure-key") -ne 0) {
         Say 'No key was saved. Double-click "Update USAi key" on your desktop to add it later.' 'Yellow'
@@ -144,9 +146,13 @@ function Add-Shortcuts([string]$Distro) {
 Say 'Engineer installer' 'Green'
 Say 'You can run this again at any time; it continues where it left off.'
 Say ''
+Say 'On Zscaler? The installer copies its certificate from Windows. If that fails, it asks you' 'Yellow'
+Say 'to get zscaler-root.crt from a teammate and put it next to "Install Engineer".' 'Yellow'
+Say ''
 Copy-Scripts
 Ensure-Wsl
 $distro = Ensure-Ubuntu
+Ensure-ZscalerCert $distro $InstallerFolder
 $choices = Read-Choices
 Install-Tools $distro $choices
 Add-Shortcuts $distro

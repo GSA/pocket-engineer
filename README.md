@@ -25,13 +25,34 @@ Windows runs in the background (WSL).
    restart, then double-click **Install Engineer** again.
 4. Create an Ubuntu user name and password when asked. They are separate from
    your Windows login. **Remember the password**: the installer may ask for it.
-5. Choose Copilot (press Enter), Pi or both, then choose whether to add the AI usage dashboard.
-6. Paste your USAi key when asked (right-click pastes; the key stays hidden),
+5. The installer checks for Zscaler (GSA's web filter) and copies its
+   certificate from Windows into Ubuntu. If it cannot find it, see
+   [Zscaler certificate](#zscaler-certificate) below.
+6. Choose Copilot (press Enter), Pi or both, then choose whether to add the AI usage dashboard.
+7. Paste your USAi key when asked (right-click pastes; the key stays hidden),
    then press **Enter**.
 
 If it stops, fix what the message says and double-click **Install Engineer**
 again; it continues where it left off. Run it again any time to add Pi,
 Copilot or the dashboard.
+
+## Zscaler certificate
+
+On Zscaler, Ubuntu needs Zscaler's root certificate to download anything.
+The installer looks for it in this order:
+
+1. A file named `zscaler-root.crt` (or `.cer`/`.pem`) in the unzipped folder,
+   next to **Install Engineer**.
+2. The Windows certificate store, the same one Edge uses.
+
+If neither works, the installer stops and asks you to:
+
+1. Ask a teammate who has installed Engineer for their `zscaler-root.crt`.
+   Their installer saved a copy at `%LOCALAPPDATA%\Engineer\zscaler-root.crt`.
+2. Put the file in the unzipped folder, next to **Install Engineer**.
+3. Double-click **Install Engineer** again.
+
+The certificate is public, not a secret, but do not commit it to this repository.
 
 ## Desktop shortcuts
 
@@ -68,7 +89,10 @@ pinned, checksum-verified copies of Node.js, Pi
 (`@earendil-works/pi-coding-agent`), Copilot CLI (`@github/copilot`) and
 AgentsView in `~/.local/share/simple-engineer`. It changes nothing else
 except installing `curl`, `python3`, `xz-utils` and `ca-certificates` if
-they are missing.
+they are missing. On Zscaler networks, the Windows installer
+(`windows/zscaler.ps1`) also adds the Zscaler root certificate to
+`/usr/local/share/ca-certificates/zscaler-root.crt` and runs
+`update-ca-certificates`.
 
 `~/.local/share/simple-engineer/usai.py` connects the tools to USAi
 (`https://api.gsa.usai.gov/api/v1`):
