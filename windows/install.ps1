@@ -1,4 +1,4 @@
-# Installs Engineer for a Windows user: WSL, Ubuntu, Pi and/or Copilot on USAi, and desktop shortcuts.
+# Installs Pocket Engineer for a Windows user: WSL, Ubuntu, Pi and/or Copilot on USAi, and desktop shortcuts.
 # Started by "Install Engineer.cmd". Safe to run again; it picks up where it left off.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -99,9 +99,9 @@ function Install-Tools([string]$Distro, [string[]]$Choices) {
     Say 'Ubuntu may ask for your Ubuntu password.'
     $source = Get-LinuxOutput $Distro "wslpath -a '$LinuxSource'"
     if (-not $source) { Fail 'Could not find the installer files. Unzip the whole download, then run "Install Engineer" again.' }
-    $command = "SIMPLE_ENGINEER_SOURCE='$source' bash <(sed 's/\r$//' '$source/install.sh') $($Choices -join ' ')"
+    $command = "POCKET_ENGINEER_SOURCE='$source' bash <(sed 's/\r$//' '$source/install.sh') $($Choices -join ' ')"
     if ((Invoke-Linux $Distro $command) -ne 0) {
-        Fail 'Engineer did not finish installing. Read the message above, then run "Install Engineer" again.'
+        Fail 'Pocket Engineer did not finish installing. Read the message above, then run "Install Engineer" again.'
     }
     Say ''
     Say 'Step 5: your USAi key.' 'Cyan'
@@ -125,7 +125,7 @@ function Add-Shortcuts([string]$Distro) {
     $desktop = [Environment]::GetFolderPath('Desktop')
     # Earlier versions also added a Start menu folder; its shortcuts no longer work.
     Remove-Item -Recurse -Force (Join-Path ([Environment]::GetFolderPath('Programs')) 'Engineer') -ErrorAction SilentlyContinue
-    $installed = (Get-LinuxOutput $Distro 'cd ~/.local/share/simple-engineer && for t in npm/bin/pi npm/bin/copilot bin/agentsview; do test -x $t && basename $t; done; true') -split "`n" |
+    $installed = (Get-LinuxOutput $Distro ('cd ' + $AppDir + ' && for t in npm/bin/pi npm/bin/copilot bin/agentsview; do test -x $t && basename $t; done; true')) -split "`n" |
         ForEach-Object { $_.Trim() }
     $items = @(
         @('Pi (AI assistant)', 'pi', 12, 'pi'),
@@ -143,7 +143,7 @@ function Add-Shortcuts([string]$Distro) {
     Say 'Shortcuts added to your desktop.' 'Green'
 }
 
-Say 'Engineer installer' 'Green'
+Say 'Pocket Engineer installer' 'Green'
 Say 'You can run this again at any time; it continues where it left off.'
 Say ''
 Say 'On Zscaler? The installer copies its certificate from Windows. If that fails, it asks you' 'Yellow'
@@ -157,5 +157,5 @@ $choices = Read-Choices
 Install-Tools $distro $choices
 Add-Shortcuts $distro
 Say ''
-Say 'Engineer is ready. Double-click your AI assistant''s shortcut on the desktop to begin.' 'Green'
+Say 'Pocket Engineer is ready. Double-click your AI assistant''s shortcut on the desktop to begin.' 'Green'
 Pause-Window
