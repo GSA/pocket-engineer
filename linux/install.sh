@@ -4,6 +4,8 @@
 # Safe to run again; anything already installed at the pinned version is kept.
 set -euo pipefail
 
+APP_NAME=pocket-engineer
+
 NODE_VERSION=24.11.1
 NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8
 PI_PACKAGE=@earendil-works/pi-coding-agent
@@ -13,9 +15,82 @@ COPILOT_VERSION=1.0.111
 AGENTSVIEW_VERSION=0.48.0
 AGENTSVIEW_SHA256=4ea250e9de87530d2850ad3903185982db89a99b45d41363458e05cd18f5e5fc
 
+app="$HOME/.local/share/$APP_NAME"
+config="$HOME/.config/$APP_NAME"
+
+# --- Legacy migration from simple-engineer (remove once all installs have migrated) ---
+LEGACY_APP_NAME=simple-engineer
 # The Windows installer runs this through `bash <(...)`, so it names the source folder.
-here="${SIMPLE_ENGINEER_SOURCE:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}"
-app="$HOME/.local/share/simple-engineer"
+here="${POCKET_ENGINEER_SOURCE:-${SIMPLE_ENGINEER_SOURCE:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}}"
+
+migrate_dir() {  # migrate_dir PARENT_DIR
+    local old="$1/$LEGACY_APP_NAME" new="$1/$APP_NAME" item name target
+    if [ -L "$old" ] || [ ! -d "$old" ]; then return; fi
+    if [ -L "$new" ]; then rm -f "$new"; fi
+    if [ ! -e "$new" ]; then
+        mv "$old" "$new"
+        ln -s "$APP_NAME" "$old"
+        return
+    fi
+    if [ -d "$new" ]; then
+        shopt -s dotglob nullglob
+        for item in "$old"/*; do
+            name="${item##*/}"
+            target="$new/$name"
+            if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+                mv "$item" "$target"
+            elif [ "$name" = usai-api-key ] && [ ! -s "$target" ]; then
+                mv "$item" "$target"
+            elif [ "$name" != usai-api-key ] || cmp -s "$item" "$target"; then
+                rm -rf "$item"
+            fi
+        done
+        shopt -u dotglob nullglob
+        if rmdir "$old" 2>/dev/null; then
+            ln -s "$APP_NAME" "$old"
+        fi
+    fi
+}
+
+migrate_legacy() {
+    local rc target link_target name
+    migrate_dir "$HOME/.local/share"
+    migrate_dir "$HOME/.config"
+    if [ -d "$config" ] && [ ! -L "$config" ]; then
+        chmod 700 "$config"
+        for name in usai-api-key usai-models.json settings.json; do
+            if [ -f "$config/$name" ] && [ ! -L "$config/$name" ]; then
+                chmod 600 "$config/$name"
+            fi
+        done
+    fi
+    if [ -d "$app" ] && [ ! -L "$app" ]; then
+        chmod 700 "$app"
+    fi
+    for rc in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_aliases" "$HOME/.profile" \
+              "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.zshenv" \
+              "$HOME/.config/fish/config.fish" "$HOME/.pi/agent/models.json"; do
+        if [ -f "$rc" ] && [ ! -L "$rc" ] && grep -qE "(\.local/share|\.config)/$LEGACY_APP_NAME" "$rc"; then
+            sed -e "s|\\.local/share/$LEGACY_APP_NAME|.local/share/$APP_NAME|g" \
+                -e "s|\\.config/$LEGACY_APP_NAME|.config/$APP_NAME|g" "$rc" > "$rc.tmp"
+            chmod --reference="$rc" "$rc.tmp"
+            mv "$rc.tmp" "$rc"
+        fi
+    done
+    if [ -d "$HOME/.local/bin" ]; then
+        for target in "$HOME/.local/bin"/*; do
+            if [ -L "$target" ]; then
+                link_target="$(readlink "$target")"
+                case "$link_target" in
+                    *".local/share/$LEGACY_APP_NAME"*)
+                        ln -snf "${link_target//.local\/share\/$LEGACY_APP_NAME/.local/share/$APP_NAME}" "$target"
+                        ;;
+                esac
+            fi
+        done
+    fi
+}
+# --- End legacy migration ---
 want_pi=no want_copilot=no want_agentsview=no
 for choice in "$@"; do
     case "$choice" in
@@ -35,6 +110,7 @@ if [ "$(uname -m)" != x86_64 ]; then
 fi
 
 umask 077
+migrate_legacy
 mkdir -p "$app/bin" "$app/downloads"
 if [ -f /etc/ssl/certs/ca-certificates.crt ]; then export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt; fi
 
@@ -83,8 +159,9 @@ if [ "$want_agentsview" = yes ] && ! "$app/bin/agentsview" --version 2>/dev/null
 fi
 
 # The Windows download may have Windows line endings; strip them when copying.
-sed 's/\r$//' "$here/usai.py" > "$app/usai.py"
-chmod 700 "$app/usai.py"
+sed 's/\r$//' "$here/usai.py" > "$app/usai.py.tmp"
+chmod 700 "$app/usai.py.tmp"
+mv "$app/usai.py.tmp" "$app/usai.py"
 rm -rf "$app/downloads"
 
 installed=()

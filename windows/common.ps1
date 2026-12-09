@@ -1,12 +1,14 @@
-# Shared helpers for the Engineer Windows scripts (Windows PowerShell 5.1 compatible).
+# Shared helpers for the Pocket Engineer Windows scripts (Windows PowerShell 5.1 compatible).
 
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'   # make wsl.exe print UTF-8 instead of UTF-16
 
+$AppName = 'pocket-engineer'
+$AppDir = "~/.local/share/$AppName"
 $EngineerHome = Join-Path $env:LOCALAPPDATA 'Engineer'
 $DistroFile = Join-Path $EngineerHome 'distro.txt'
 $DefaultDistro = 'Ubuntu-24.04'
-$Launcher = 'python3 ~/.local/share/simple-engineer/usai.py'
+$Launcher = "python3 $AppDir/usai.py"
 $DashboardPort = 18088
 
 function Say([string]$Text, [string]$Color = 'White') {
@@ -65,6 +67,6 @@ function Get-SavedDistro {
 
 function Require-Installed {
     $distro = Get-SavedDistro
-    if (-not $distro) { Fail 'Engineer is not installed yet. Run "Install Engineer" first.' }
+    if (-not $distro) { Fail 'Pocket Engineer is not installed yet. Run "Install Engineer" first.' }
     return $distro
 }

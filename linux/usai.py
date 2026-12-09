@@ -13,25 +13,129 @@ The key is kept in one private file and never placed in settings, arguments or
 environment variables.
 """
 
+import filecmp
 import getpass
 import json
 import os
 import shlex
+import shutil
+import stat
 import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+APP_NAME = "pocket-engineer"
+
 BASE_URL = "https://api.gsa.usai.gov/api/v1"
 HOME = Path.home()
-APP = HOME / ".local/share/simple-engineer"
-CONFIG = HOME / ".config/simple-engineer"
+APP = HOME / ".local/share" / APP_NAME
+CONFIG = HOME / ".config" / APP_NAME
 KEY_FILE = CONFIG / "usai-api-key"
 MODELS_FILE = CONFIG / "usai-models.json"
 SETTINGS_FILE = CONFIG / "settings.json"
 PI_DIR = HOME / ".pi/agent"
 DASHBOARD_PORT = 18088
 CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
+
+# --- Legacy migration from simple-engineer (remove once all installs have migrated) ---
+LEGACY_APP_NAME = "simple-engineer"
+
+
+def _migrate_dir(parent):
+    old = parent / LEGACY_APP_NAME
+    new = parent / APP_NAME
+    if old.is_symlink() or not old.is_dir():
+        return
+    if new.is_symlink():
+        new.unlink()
+    if not new.exists():
+        new.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shutil.move(str(old), str(new))
+        old.symlink_to(APP_NAME)
+        return
+    if new.is_dir():
+        for item in list(old.iterdir()):
+            target = new / item.name
+            if not target.exists() and not target.is_symlink():
+                shutil.move(str(item), str(target))
+            elif item.name == KEY_FILE.name and target.is_file() and target.stat().st_size == 0:
+                shutil.move(str(item), str(target))
+            elif item.name != KEY_FILE.name or (
+                item.is_file() and target.is_file() and filecmp.cmp(str(item), str(target), shallow=False)
+            ):
+                if item.is_dir() and not item.is_symlink():
+                    shutil.rmtree(item)
+                else:
+                    item.unlink()
+        try:
+            old.rmdir()
+            old.symlink_to(APP_NAME)
+        except OSError:
+            pass
+
+
+def _rewrite_legacy_paths(path):
+    if not path.is_file() or path.is_symlink():
+        return
+    try:
+        original = path.read_text(encoding="utf-8", errors="surrogateescape")
+    except OSError:
+        return
+    updated = (
+        original
+        .replace(f".local/share/{LEGACY_APP_NAME}", f".local/share/{APP_NAME}")
+        .replace(f".config/{LEGACY_APP_NAME}", f".config/{APP_NAME}")
+    )
+    if updated == original:
+        return
+    mode = stat.S_IMODE(path.stat().st_mode)
+    temporary = path.with_name(path.name + ".tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as stream:
+            stream.write(updated)
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+
+
+def migrate_legacy_install():
+    _migrate_dir(HOME / ".local/share")
+    _migrate_dir(HOME / ".config")
+    if CONFIG.is_dir() and not CONFIG.is_symlink():
+        os.chmod(CONFIG, 0o700)
+        for path in (KEY_FILE, MODELS_FILE, SETTINGS_FILE):
+            if path.is_file() and not path.is_symlink():
+                os.chmod(path, 0o600)
+    if APP.is_dir() and not APP.is_symlink():
+        os.chmod(APP, 0o700)
+    for rc in (
+        HOME / ".bashrc",
+        HOME / ".bash_profile",
+        HOME / ".bash_aliases",
+        HOME / ".profile",
+        HOME / ".zshrc",
+        HOME / ".zprofile",
+        HOME / ".zshenv",
+        HOME / ".config/fish/config.fish",
+        PI_DIR / "models.json",
+    ):
+        _rewrite_legacy_paths(rc)
+    local_bin = HOME / ".local/bin"
+    if local_bin.is_dir():
+        old_part = f".local/share/{LEGACY_APP_NAME}"
+        new_part = f".local/share/{APP_NAME}"
+        for entry in local_bin.iterdir():
+            if entry.is_symlink():
+                target = os.readlink(entry)
+                if old_part in target:
+                    tmp_link = entry.with_name(entry.name + ".tmp")
+                    tmp_link.unlink(missing_ok=True)
+                    tmp_link.symlink_to(target.replace(old_part, new_part))
+                    os.replace(tmp_link, entry)
+# --- End legacy migration ---
 
 DEFAULT_MODEL = "claude-sonnet-5.5"
 CHAT_PREFIXES = ("claude-", "claude_", "gpt-", "gpt_", "gemini-")
@@ -270,6 +374,7 @@ def dashboard_command():
 
 def main(argv):
     os.umask(0o077)
+    migrate_legacy_install()
     command, args = (argv[0], argv[1:]) if argv else ("", [])
     try:
         if command == "print-key":

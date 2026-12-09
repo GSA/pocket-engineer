@@ -1,4 +1,4 @@
-# Zscaler support for the Engineer installer. Dot-sourced by install.ps1 after common.ps1.
+# Zscaler support for the Pocket Engineer installer. Dot-sourced by install.ps1 after common.ps1.
 # Zscaler inspects HTTPS traffic with its own root certificate. Windows and Edge trust it,
 # but Ubuntu does not, so downloads inside Ubuntu fail until the certificate is added there.
 
@@ -89,7 +89,7 @@ function Ensure-ZscalerCert([string]$Distro, [string]$InstallerFolder) {
                 Say 'Ubuntu cannot make secure connections. This usually means Zscaler is on but its certificate was not found.' 'Red'
             }
             Say 'To fix it:' 'Yellow'
-            Say '  1. Ask a teammate who has installed Engineer for their zscaler-root.crt file.'
+            Say '  1. Ask a teammate who has installed Pocket Engineer for their zscaler-root.crt file.'
             Say "     (Their installer saved it at $SavedCert on their PC.)"
             Say "  2. Put it in this folder, next to ""Install Engineer"": $InstallerFolder"
             Say '  3. Double-click "Install Engineer" again.'

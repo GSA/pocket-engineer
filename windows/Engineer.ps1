@@ -1,4 +1,4 @@
-# Engineer desktop shortcuts: each one runs this script with one action.
+# Pocket Engineer desktop shortcuts: each one runs this script with one action.
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('pi', 'copilot', 'key', 'usage')]
