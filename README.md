@@ -16,8 +16,7 @@ Everything runs locally on your PC inside Ubuntu on Windows Subsystem for Linux
 > **Want full developer tools?** If you work in Git repositories and want
 > isolated agent workspaces (Forge), task tracking (Kata), and automated
 > second-model code review (roborev), use
-> [Engineer](https://github.com/GSA/the_engineer) instead. Do not install both
-> on the same PC without uninstalling the other first.
+> [Engineer](https://github.com/GSA/the_engineer) instead.
 
 ## What you need
 
