@@ -3,6 +3,7 @@
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'zscaler.ps1')
+. (Join-Path $PSScriptRoot 'shortcuts.ps1')
 
 $Here = $PSScriptRoot
 $InstallerFolder = Split-Path $Here -Parent
@@ -111,16 +112,6 @@ function Install-Tools([string]$Distro, [string[]]$Choices) {
     }
 }
 
-function New-Shortcut([string]$Folder, [string]$Name, [string]$Action, [int]$Icon) {
-    $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut((Join-Path $Folder "$Name.lnk"))
-    $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $EngineerHome 'Engineer.ps1')`" -Action $Action"
-    $link.WorkingDirectory = $EngineerHome
-    $link.IconLocation = "$env:SystemRoot\System32\shell32.dll,$Icon"
-    $link.Save()
-}
-
 function Add-Shortcuts([string]$Distro) {
     $desktop = [Environment]::GetFolderPath('Desktop')
     # Earlier versions also added a Start menu folder; its shortcuts no longer work.
@@ -133,13 +124,21 @@ function Add-Shortcuts([string]$Distro) {
         @('Update USAi key', 'key', 47, $null),
         @('AI usage dashboard', 'usage', 13, 'agentsview')
     )
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $script = Join-Path $EngineerHome 'Engineer.ps1'
+    $add = @()
+    $remove = @()
     foreach ($item in $items) {
         if ($null -eq $item[3] -or $installed -contains $item[3]) {
-            New-Shortcut $desktop $item[0] $item[1] $item[2]
+            $add += @{
+                name = $item[0]; target = $powershell; icon = $item[2]; workingDirectory = $EngineerHome
+                arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -Action $($item[1])"
+            }
         } else {
-            Remove-Item -Force (Join-Path $desktop "$($item[0]).lnk") -ErrorAction SilentlyContinue
+            $remove += $item[0]
         }
     }
+    Sync-Shortcuts $desktop $add $remove
     Say 'Shortcuts added to your desktop.' 'Green'
 }
 
