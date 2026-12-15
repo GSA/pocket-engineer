@@ -4,8 +4,10 @@ Scratch HOME directories live inside the work tree (.scratch/), never in /tmp.
 All data is synthetic.
 """
 
+import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -186,6 +188,90 @@ class InstallerScript(unittest.TestCase):
 
     def test_install_sh_syntax(self):
         self.assertEqual(subprocess.run(["bash", "-n", str(REPO / "linux/install.sh")]).returncode, 0)
+
+
+class InstallerDownloads(unittest.TestCase):
+    """Run the real install.sh with fake curl/dpkg-query and synthetic archives."""
+
+    NODE_VERSION = "24.11.1"
+    AGENTSVIEW_VERSION = "0.48.0"
+
+    def setUp(self):
+        self.root = SCRATCH / self.id().split(".", 1)[1]
+        shutil.rmtree(self.root, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.home, self.web, self.fakebin = (self.root / n for n in ("home", "web", "bin"))
+        for d in (self.home, self.web, self.fakebin):
+            d.mkdir(parents=True)
+        self.calls = self.root / "curl-calls"
+        self.calls.touch()
+        self.node_archive = self.make_archive(
+            f"node-v{self.NODE_VERSION}-linux-x64.tar.xz", "J",
+            f"node-v{self.NODE_VERSION}-linux-x64/bin/node",
+            f'#!/bin/sh\nif [ "$1" = --version ]; then echo v{self.NODE_VERSION}; else echo 1.5.2; fi\n')
+        self.agentsview_archive = self.make_archive(
+            f"agentsview_{self.AGENTSVIEW_VERSION}_linux_amd64.tar.gz", "z", "agentsview",
+            f'#!/bin/sh\necho "agentsview v{self.AGENTSVIEW_VERSION} synthetic"\n')
+        self.write_fake("dpkg-query", "echo ok installed")
+        self.write_fake("curl", (
+            'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift 2;; http*) url=$1; shift;; *) shift;; esac; done\n'
+            f'echo "$url" >> "{self.calls}"\n'
+            f'cp "{self.web}/$(basename "$url")" "$out"\n'))
+        pins = {"NODE_SHA256": self.node_archive, "AGENTSVIEW_SHA256": self.agentsview_archive}
+        script = (REPO / "linux/install.sh").read_text()
+        for name, archive in pins.items():
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            script = re.sub(rf"^{name}=\w+$", f"{name}={digest}", script, flags=re.M)
+        (self.root / "install.sh").write_text(script)
+        shutil.copy(USAI, self.root / "usai.py")
+
+    def make_archive(self, name, flag, member, content):
+        staging = self.root / f"staging-{name}"
+        path = staging / member
+        path.parent.mkdir(parents=True)
+        path.write_text(content)
+        path.chmod(0o755)
+        archive = self.web / name
+        top = member.split("/")[0]
+        subprocess.run(["tar", f"-c{flag}f", str(archive), "-C", str(staging), top], check=True)
+        return archive
+
+    def write_fake(self, name, body):
+        path = self.fakebin / name
+        path.write_text("#!/bin/sh\n" + body + "\n")
+        path.chmod(0o755)
+
+    def install(self):
+        env = {**os.environ, "HOME": str(self.home), "PATH": f"{self.fakebin}:{os.environ['PATH']}"}
+        return subprocess.run(["bash", str(self.root / "install.sh"), "pi", "agentsview"],
+                              env=env, capture_output=True, text=True)
+
+    @property
+    def app(self):
+        return self.home / ".local/share/pocket-engineer"
+
+    def test_fresh_install_unpacks_node_and_agentsview_and_leaves_no_download_files(self):
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.app / "node/bin/node").exists())
+        self.assertTrue((self.app / "bin/agentsview").exists())
+        self.assertEqual(sorted(p.name for p in self.app.iterdir()), ["bin", "node", "usai.py"])
+
+    def test_rerun_does_not_download_again(self):
+        self.assertEqual(self.install().returncode, 0)
+        downloads = self.calls.read_text().splitlines()
+        self.assertEqual(len(downloads), 2)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls.read_text().splitlines(), downloads)
+
+    def test_corrupted_download_fails_and_leaves_no_partial_files(self):
+        self.node_archive.write_bytes(b"corrupted")
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did NOT match", result.stderr)
+        self.assertEqual([p.name for p in self.app.iterdir()], ["bin"])
+        self.assertEqual(list((self.app / "bin").iterdir()), [])
 
 
 if __name__ == "__main__":
