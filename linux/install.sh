@@ -51,19 +51,19 @@ fi
 
 # Move an old simple-engineer install to pocket-engineer (best effort; see usai.py). Needs python3, installed above.
 python3 "$here/usai.py" migrate
-mkdir -p "$app/bin" "$app/downloads"
+mkdir -p "$app/bin"
 if [ -f /etc/ssl/certs/ca-certificates.crt ]; then export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt; fi
 
-download() {  # download URL SHA256 FILE
-    curl --fail --location --silent --show-error --max-time 600 "$1" -o "$3.part"
-    echo "$2  $3.part" | sha256sum --check --quiet
-    mv "$3.part" "$3"
+archive=$(mktemp "$app/download.XXXXXX")  # one temp file, reused for each download
+trap 'rm -f "$archive"' EXIT
+download() {  # download URL SHA256: fetch into $archive and verify it
+    curl --fail --location --silent --show-error --max-time 600 "$1" -o "$archive"
+    echo "$2  $archive" | sha256sum --check --quiet
 }
 
 if [ "$("$app/node/bin/node" --version 2>/dev/null)" != "v$NODE_VERSION" ]; then
     echo "Installing Node.js $NODE_VERSION..."
-    archive="$app/downloads/node-v$NODE_VERSION-linux-x64.tar.xz"
-    download "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" "$NODE_SHA256" "$archive"
+    download "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" "$NODE_SHA256"
     rm -rf "$app/node"
     mkdir -p "$app/node"
     tar -xJf "$archive" -C "$app/node" --strip-components=1
@@ -82,9 +82,8 @@ if [ "$want_copilot" = yes ]; then npm_install "$COPILOT_PACKAGE" "$COPILOT_VERS
 
 if [ "$want_agentsview" = yes ] && ! "$app/bin/agentsview" --version 2>/dev/null | grep -q "^agentsview v$AGENTSVIEW_VERSION "; then
     echo "Installing the AgentsView usage dashboard $AGENTSVIEW_VERSION..."
-    archive="$app/downloads/agentsview_${AGENTSVIEW_VERSION}_linux_amd64.tar.gz"
     download "https://github.com/kenn-io/agentsview/releases/download/v$AGENTSVIEW_VERSION/agentsview_${AGENTSVIEW_VERSION}_linux_amd64.tar.gz" \
-        "$AGENTSVIEW_SHA256" "$archive"
+        "$AGENTSVIEW_SHA256"
     tar -xzf "$archive" -C "$app/bin" agentsview
 fi
 
@@ -92,7 +91,6 @@ fi
 sed 's/\r$//' "$here/usai.py" > "$app/usai.py.tmp"
 chmod 700 "$app/usai.py.tmp"
 mv "$app/usai.py.tmp" "$app/usai.py"
-rm -rf "$app/downloads"
 
 installed=()
 if [ -x "$app/npm/bin/pi" ]; then installed+=(pi); fi
