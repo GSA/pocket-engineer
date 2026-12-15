@@ -113,7 +113,7 @@ function Install-Tools([string]$Distro, [string[]]$Choices) {
 
 function Add-Shortcuts([string]$Distro) {
     $desktop = [Environment]::GetFolderPath('Desktop')
-    $installed = (Get-LinuxOutput $Distro ('cd ' + $AppDir + ' && for t in npm/bin/pi npm/bin/copilot bin/agentsview; do test -x $t && basename $t; done; true')) -split "`n" |
+    $installed = (Get-LinuxOutput $Distro "$Launcher installed") -split "`n" |
         ForEach-Object { $_.Trim() }
     $items = @(
         @('Pi (AI assistant)', 'pi', 12, 'pi'),

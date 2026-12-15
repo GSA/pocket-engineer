@@ -3,12 +3,10 @@
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'   # make wsl.exe print UTF-8 instead of UTF-16
 
-$AppName = 'pocket-engineer'
-$AppDir = "~/.local/share/$AppName"
 $EngineerHome = Join-Path $env:LOCALAPPDATA 'Engineer'
 $DistroFile = Join-Path $EngineerHome 'distro.txt'
 $DefaultDistro = 'Ubuntu-24.04'
-$Launcher = "python3 $AppDir/usai.py"
+$Launcher = 'python3 ~/.local/share/pocket-engineer/usai.py'
 $DashboardPort = 18088
 
 function Say([string]$Text, [string]$Color = 'White') {

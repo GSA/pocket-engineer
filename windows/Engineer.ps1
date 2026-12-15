@@ -38,7 +38,7 @@ switch ($Action) {
             Say 'Starting the AI usage dashboard...' 'Cyan'
             # The hidden process keeps Ubuntu (and the dashboard) running until you sign out.
             Start-Process -WindowStyle Hidden -FilePath 'wsl.exe' `
-                -ArgumentList "-d $distro --cd ~ --exec bash -lc `"$Launcher dashboard`""
+                -ArgumentList "-d $distro --cd ~ --exec bash -lc `"$Launcher dashboard $DashboardPort`""
             $deadline = (Get-Date).AddSeconds(60)
             while (-not (Test-Dashboard)) {
                 if ((Get-Date) -gt $deadline) { Fail 'The dashboard did not start. Run "Install Engineer" again.' }

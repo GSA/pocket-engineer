@@ -94,8 +94,4 @@ chmod 700 "$app/usai.py.tmp"
 mv "$app/usai.py.tmp" "$app/usai.py"
 rm -rf "$app/downloads"
 
-installed=()
-if [ -x "$app/npm/bin/pi" ]; then installed+=(pi); fi
-if [ -x "$app/npm/bin/copilot" ]; then installed+=(copilot); fi
-if [ -x "$app/bin/agentsview" ]; then installed+=(agentsview); fi
-echo "Installed: ${installed[*]}"
+echo "Installed: $(python3 "$app/usai.py" installed | paste -sd" " -)"
