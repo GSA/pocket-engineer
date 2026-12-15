@@ -145,7 +145,16 @@ Zscaler networks, registers `/usr/local/share/ca-certificates/zscaler-root.crt`.
   never enters config files, CLI arguments, or environment variables.
 - `usai.py dashboard` — serves AgentsView at `http://127.0.0.1:18088/` over
   your local Pi and Copilot session directories.
+- `usai.py migrate` — moves an earlier `simple-engineer` installation
+  (`~/.local/share/simple-engineer` and `~/.config/simple-engineer`, including
+  your saved key) to `pocket-engineer`. The installer runs it once, after it
+  installs the base packages and before it creates the install folder, so
+  re-running the installer migrates old installs. No other
+  command migrates, so `print-key` (run for every model request) never reads
+  your shell rc files. Migration is best effort: a step that fails prints one
+  warning, and the other steps still run. The key stays a regular file with mode `0600`.
 
-Re-running the installer or `usai.py` automatically migrates an earlier
-`simple-engineer` installation (`~/.local/share/simple-engineer` and
-`~/.config/simple-engineer`, including your saved key) to `pocket-engineer`.
+## Tests
+
+`python3 -m unittest discover tests` runs the migration and private-file tests.
+They use synthetic data and a scratch `HOME` under `.scratch/` (git-ignored).

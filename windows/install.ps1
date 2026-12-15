@@ -14,7 +14,6 @@ function Copy-Scripts {
     foreach ($name in 'common.ps1', 'Engineer.ps1') {
         Copy-Item -Force (Join-Path $Here $name) (Join-Path $EngineerHome $name)
     }
-    Remove-Item -Force (Join-Path $EngineerHome 'bootstrap.sh') -ErrorAction SilentlyContinue
     Get-ChildItem $EngineerHome -File | Unblock-File
 }
 
@@ -114,8 +113,6 @@ function Install-Tools([string]$Distro, [string[]]$Choices) {
 
 function Add-Shortcuts([string]$Distro) {
     $desktop = [Environment]::GetFolderPath('Desktop')
-    # Earlier versions also added a Start menu folder; its shortcuts no longer work.
-    Remove-Item -Recurse -Force (Join-Path ([Environment]::GetFolderPath('Programs')) 'Engineer') -ErrorAction SilentlyContinue
     $installed = (Get-LinuxOutput $Distro ('cd ' + $AppDir + ' && for t in npm/bin/pi npm/bin/copilot bin/agentsview; do test -x $t && basename $t; done; true')) -split "`n" |
         ForEach-Object { $_.Trim() }
     $items = @(
