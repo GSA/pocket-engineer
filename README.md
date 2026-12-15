@@ -143,8 +143,11 @@ Zscaler networks, registers `/usr/local/share/ca-certificates/zscaler-root.crt`.
 - `usai.py key` — writes your key to `~/.config/pocket-engineer/usai-api-key`
   (`0600`). Pi and Copilot call `usai.py print-key` per request, so the key
   never enters config files, CLI arguments, or environment variables.
-- `usai.py dashboard` — serves AgentsView at `http://127.0.0.1:18088/` over
-  your local Pi and Copilot session directories.
+- `usai.py dashboard [PORT]` — serves AgentsView at `http://127.0.0.1:18088/`
+  (or another `PORT`) over your local Pi and Copilot session directories.
+- `usai.py installed` — prints which of `pi`, `copilot` and `agentsview` are
+  installed. `pi`, `copilot` and `dashboard` check their tool first, so a
+  missing tool fails before any USAi call or config write.
 - `usai.py migrate` — moves an earlier `simple-engineer` installation
   (`~/.local/share/simple-engineer` and `~/.config/simple-engineer`, including
   your saved key) to `pocket-engineer`. The installer runs it once, after it

@@ -8,7 +8,10 @@ Commands:
   usai.py print-key   print the saved key (Pi and Copilot run this for each request)
   usai.py pi          refresh the USAi model list, then open Pi
   usai.py copilot     refresh the USAi model list, choose a model, then open Copilot
-  usai.py dashboard   run the AgentsView usage dashboard (if installed)
+  usai.py dashboard [PORT]  run the AgentsView usage dashboard on PORT (default 18088; if installed)
+  usai.py installed   print the names of the installed tools (pi, copilot, agentsview), one per line
+
+pi, copilot and dashboard check that their tool is installed before they change any settings.
 
 The key is kept in one private file and never placed in settings, arguments or
 environment variables.
@@ -36,7 +39,9 @@ KEY_FILE = CONFIG / "usai-api-key"
 MODELS_FILE = CONFIG / "usai-models.json"
 SETTINGS_FILE = CONFIG / "settings.json"
 PI_DIR = HOME / ".pi/agent"
-DASHBOARD_PORT = 18088
+# Installed tools: name -> (path under APP, label used in messages).
+TOOLS = {"pi": ("npm/bin/pi", "Pi"), "copilot": ("npm/bin/copilot", "Copilot"),
+         "agentsview": ("bin/agentsview", "The AI usage dashboard")}
 CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 
 # --- Legacy migration from simple-engineer (remove once all installs have migrated) ---
@@ -138,11 +143,10 @@ def migrate_legacy_install():
 # --- End legacy migration ---
 
 DEFAULT_MODEL = "claude-sonnet-5.5"
-CHAT_PREFIXES = ("claude-", "claude_", "gpt-", "gpt_", "gemini-")
 # Copilot completes tool calls on USAi only with Claude models (checked with Copilot CLI 1.0.111).
-COPILOT_PREFIXES = ("claude-", "claude_")
-EMBEDDING_MODELS = {"cohere-v4", "cohere_english_v3", "text-embedding-005"}
-FALLBACK_MODELS = ["claude-haiku-5.5", "claude-opus-5.5", "claude-sonnet-5.5", "gemini-4-argon",
+CLAUDE_PREFIXES = ("claude-", "claude_")
+CHAT_PREFIXES = CLAUDE_PREFIXES + ("gpt-", "gpt_", "gemini-")
+FALLBACK_MODELS = ["claude-haiku-5.5", "claude-opus-5.5", DEFAULT_MODEL, "gemini-4-argon",
                    "gpt-6.1-sol-latest-guardrails-defaultv2"]
 # Below the providers' ~1M windows; models not listed keep each tool's defaults.
 MODEL_LIMITS = {
@@ -157,6 +161,10 @@ INHERITED_SECRETS = ("USAI_API_KEY", "COPILOT_PROVIDER_API_KEY", "COPILOT_PROVID
 
 class Problem(Exception):
     pass
+
+
+class KeyRejected(Problem):
+    """USAi answered 401 or 403 for the key."""
 
 
 def write_private(path, text, mode=0o600, errors=None):
@@ -210,21 +218,18 @@ def fetch_models(key, timeout=30):
     """Return the model IDs USAi offers for this key."""
     request = urllib.request.Request(BASE_URL + "/models", headers={
         "Authorization": "Bearer " + key, "Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        payload = json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise KeyRejected from None
+        raise
     ids = sorted({entry["id"] for entry in payload.get("data", [])
                   if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"].strip()})
     if not ids:
         raise Problem("USAi returned an empty model list.")
     return ids
-
-
-def save_models(ids):
-    write_json(MODELS_FILE, {"models": ids})
-
-
-def ask_yes_no(question):
-    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
 
 def key_command():
@@ -233,15 +238,15 @@ def key_command():
     print("Paste your USAi API key. It stays hidden while you paste and is never shown.")
     key = clean_key(getpass.getpass("USAi API key: "))
     try:
-        save_models(fetch_models(key))
+        write_json(MODELS_FILE, {"models": fetch_models(key)})
+    except KeyRejected:
+        raise Problem("USAi rejected this key. Check that you copied all of it, then try again. "
+                      "Nothing was changed.") from None
     except urllib.error.HTTPError as error:
-        if error.code in (401, 403):
-            raise Problem("USAi rejected this key. Check that you copied all of it, then try again. "
-                          "Nothing was changed.") from None
         raise Problem(f"USAi could not check the key (HTTP {error.code}). Nothing was changed.") from None
-    except (urllib.error.URLError, OSError, ValueError):
+    except (OSError, ValueError):
         print("Could not reach USAi to check the key (are you on the GSA network or VPN?).")
-        if not ask_yes_no("Save the key anyway?"):
+        if input("Save the key anyway? [y/N] ").strip().lower() not in ("y", "yes"):
             raise Problem("Nothing was changed.") from None
     write_private(KEY_FILE, key + "\n")
     print("Your USAi key is saved. Pi and Copilot use it from their next request.")
@@ -258,14 +263,14 @@ def refresh_models():
     """Return the current USAi model list, falling back to the last saved list when offline."""
     try:
         ids = fetch_models(load_key(), timeout=10)
-        save_models(ids)
+        write_json(MODELS_FILE, {"models": ids})
         return ids
+    except KeyRejected:
+        raise Problem("USAi rejected your saved key. Double-click \"Update USAi key\" "
+                      "and paste a new one.") from None
     except urllib.error.HTTPError as error:
-        if error.code in (401, 403):
-            raise Problem("USAi rejected your saved key. Double-click \"Update USAi key\" "
-                          "and paste a new one.") from None
         reason = f"HTTP {error.code}"
-    except (urllib.error.URLError, OSError, ValueError, Problem) as error:
+    except (OSError, ValueError, Problem) as error:
         reason = str(error) or type(error).__name__
     ids = read_json(MODELS_FILE, {}).get("models") or FALLBACK_MODELS
     print(f"Could not refresh the model list from USAi ({reason}); using the last saved list.")
@@ -273,7 +278,7 @@ def refresh_models():
 
 
 def chat_models(ids, prefixes=CHAT_PREFIXES):
-    return [model for model in ids if model.startswith(prefixes) and model not in EMBEDDING_MODELS]
+    return [model for model in ids if model.startswith(prefixes)]
 
 
 def preferred(models, current):
@@ -293,6 +298,19 @@ def tool_env():
     if Path(CA_BUNDLE).is_file():
         env.setdefault("NODE_EXTRA_CA_CERTS", CA_BUNDLE)
     return env
+
+
+def tool_binary(name):
+    """Return the path of an installed tool, or raise Problem. Call this before changing any settings."""
+    path, label = TOOLS[name]
+    binary = APP / path
+    if not os.access(binary, os.X_OK):
+        raise Problem(f"{label} is not installed. Run \"Install Engineer\" again to add it.")
+    return str(binary)
+
+
+def run_tool(binary, args, env):
+    os.execve(binary, [binary, *args], env)
 
 
 def configure_pi(ids):
@@ -319,14 +337,12 @@ def configure_pi(ids):
 
 
 def pi_command(args):
+    binary = tool_binary("pi")
     require_key()
     configure_pi(refresh_models())
-    binary = APP / "npm/bin/pi"
-    if not binary.exists():
-        raise Problem("Pi is not installed. Run \"Install Engineer\" again and choose Pi.")
     env = tool_env()
     env["PI_OFFLINE"] = "1"   # no update checks; the USAi model list is refreshed above
-    os.execve(str(binary), [str(binary), *args], env)
+    run_tool(binary, args, env)
 
 
 def choose(models, current):
@@ -347,13 +363,11 @@ def choose(models, current):
 
 
 def copilot_command(args):
+    binary = tool_binary("copilot")
     require_key()
-    models = chat_models(refresh_models(), COPILOT_PREFIXES)
+    models = chat_models(refresh_models(), CLAUDE_PREFIXES)
     if not models:
         raise Problem("USAi offers no Claude models right now, and Copilot needs one.")
-    binary = APP / "npm/bin/copilot"
-    if not binary.exists():
-        raise Problem("Copilot is not installed. Run \"Install Engineer\" again and choose Copilot.")
     settings = read_json(SETTINGS_FILE, {})
     model = choose(models, preferred(models, settings.get("copilot_model")))
     write_json(SETTINGS_FILE, {**settings, "copilot_model": model})
@@ -372,43 +386,52 @@ def copilot_command(args):
         env["COPILOT_PROVIDER_MAX_PROMPT_TOKENS"] = str(limits["contextWindow"] - limits["maxTokens"])
         env["COPILOT_PROVIDER_MAX_OUTPUT_TOKENS"] = str(limits["maxTokens"])
     print(f"Copilot is connected to USAi model {model}.")
-    os.execve(str(binary), [str(binary), *args], env)
+    run_tool(binary, args, env)
 
 
-def dashboard_command():
-    binary = APP / "bin/agentsview"
-    if not binary.exists():
-        raise Problem("The AI usage dashboard is not installed. Run \"Install Engineer\" again to add it.")
+def dashboard_command(args):
+    binary = tool_binary("agentsview")
+    port = args[0] if args else "18088"
+    if not (port.isdigit() and 1 <= int(port) <= 65535):
+        raise Problem(f"{port!r} is not a port number (1 to 65535).")
     env = tool_env()
     env["AGENTSVIEW_TELEMETRY_ENABLED"] = "0"
-    os.execve(str(binary), [str(binary), "serve", "--host", "127.0.0.1", "--port", str(DASHBOARD_PORT),
-                            "--no-browser", "--no-update-check"], env)
+    run_tool(binary, ["serve", "--host", "127.0.0.1", "--port", port, "--no-browser", "--no-update-check"], env)
+
+
+def print_key_command():
+    key = load_key()
+    if not key:
+        raise Problem("No USAi key is saved; double-click \"Update USAi key\".")
+    print(key)
+
+
+def installed_command():
+    for name in TOOLS:
+        if os.access(APP / TOOLS[name][0], os.X_OK):
+            print(name)
+
+
+COMMANDS = {
+    "print-key": lambda args: print_key_command(),
+    "migrate": lambda args: migrate_legacy_install(),
+    "key": lambda args: key_command(),
+    "ensure-key": lambda args: require_key(),
+    "installed": lambda args: installed_command(),
+    "pi": pi_command,
+    "copilot": copilot_command,
+    "dashboard": dashboard_command,
+}
 
 
 def main(argv):
     os.umask(0o077)
-    command, args = (argv[0], argv[1:]) if argv else ("", [])
+    handler = COMMANDS.get(argv[0] if argv else "")
+    if handler is None:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
     try:
-        if command == "print-key":
-            key = load_key()
-            if not key:
-                raise Problem("No USAi key is saved; double-click \"Update USAi key\".")
-            print(key)
-        elif command == "migrate":
-            migrate_legacy_install()
-        elif command == "key":
-            key_command()
-        elif command == "ensure-key":
-            require_key()
-        elif command == "pi":
-            pi_command(args)
-        elif command == "copilot":
-            copilot_command(args)
-        elif command == "dashboard":
-            dashboard_command()
-        else:
-            print(__doc__.strip(), file=sys.stderr)
-            return 2
+        handler(argv[1:])
     except Problem as error:
         print(f"\n{error}", file=sys.stderr)
         return 1
