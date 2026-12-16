@@ -9,6 +9,14 @@ $DefaultDistro = 'Ubuntu-24.04'
 $Launcher = 'python3 ~/.local/share/pocket-engineer/usai.py'
 $DashboardPort = 18088
 
+# One title per desktop shortcut. The shortcuts and the window titles both use these names.
+$ActionTitles = @{
+    pi = 'Pi (AI assistant)'
+    copilot = 'Copilot (AI assistant)'
+    key = 'Update USAi key'
+    usage = 'AI usage dashboard'
+}
+
 function Say([string]$Text, [string]$Color = 'White') {
     Write-Host $Text -ForegroundColor $Color
 }
@@ -45,8 +53,15 @@ function Invoke-Wsl([string]$Arguments) {
     return $process.ExitCode
 }
 
-function Invoke-Linux([string]$Distro, [string]$Command) {
-    return Invoke-Wsl "-d $Distro --cd ~ --exec bash -lc `"$Command`""
+# The wsl.exe arguments that run a bash login command in a folder (a Windows path, or ~ for home).
+# The command must not contain double quotes. The folder is quoted, so spaces and apostrophes are fine.
+function Get-WslArguments([string]$Distro, [string]$Command, [string]$Directory = '~') {
+    $folder = if ($Directory -eq '~') { '~' } else { "`"$Directory`"" }
+    return "-d $Distro --cd $folder --exec bash -lc `"$Command`""
+}
+
+function Invoke-Linux([string]$Distro, [string]$Command, [string]$Directory = '~') {
+    return Invoke-Wsl (Get-WslArguments $Distro $Command $Directory)
 }
 
 function Get-LinuxOutput([string]$Distro, [string]$Command) {

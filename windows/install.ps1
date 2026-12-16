@@ -52,8 +52,16 @@ function Ensure-User([string]$Distro) {
     if ((Invoke-Wsl "-d $Distro -u root --exec adduser --gecos , $name") -ne 0) {
         Fail 'Could not create the Ubuntu user. Run "Install Engineer" again.'
     }
-    & wsl.exe -d $Distro -u root --exec usermod -aG sudo $name | Out-Null
-    & wsl.exe -d $Distro -u root --exec sh -c "grep -q '^\[user\]' /etc/wsl.conf 2>/dev/null || printf '\n[user]\ndefault=$name\n' >> /etc/wsl.conf" | Out-Null
+    # One root call: $1 is the user name (already checked above). It adds the user to sudo and makes it the
+    # default in /etc/wsl.conf: it replaces an existing default= under [user], or adds [user] when missing.
+    # ($2 only lets tests point at another file.)
+    $setup = @'
+usermod -aG sudo $1; conf=${2:-/etc/wsl.conf}; if grep -q '^\[user\]' $conf 2>/dev/null; then sed -i -e '/^\[user\]/,/^\[/{/^[[:space:]]*default[[:space:]]*=/d}' -e '/^\[user\]/a default='$1 $conf; else printf '\n[user]\ndefault=%s\n' $1 >> $conf; fi
+'@
+    & wsl.exe -d $Distro -u root --exec sh -ec $setup.Trim() sh $name | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Fail 'Could not finish setting up the Ubuntu user (sudo access or the default user). Run "Install Engineer" again.'
+    }
     & wsl.exe --terminate $Distro | Out-Null
 }
 
@@ -97,10 +105,31 @@ function Install-Tools([string]$Distro, [string[]]$Choices) {
     Say ''
     Say 'Step 4: installing your choices inside Ubuntu. This takes a few minutes.' 'Cyan'
     Say 'Ubuntu may ask for your Ubuntu password.'
-    $source = Get-LinuxOutput $Distro "wslpath -a '$LinuxSource'"
-    if (-not $source) { Fail 'Could not find the installer files. Unzip the whole download, then run "Install Engineer" again.' }
-    $command = "POCKET_ENGINEER_SOURCE='$source' bash <(sed 's/\r$//' '$source/install.sh') $($Choices -join ' ')"
-    if ((Invoke-Linux $Distro $command) -ne 0) {
+    if (-not (Test-Path (Join-Path $LinuxSource 'install.sh'))) {
+        Fail 'Could not find the installer files. Unzip the whole download, then run "Install Engineer" again.'
+    }
+    # wsl.exe turns the Windows path in POCKET_ENGINEER_SOURCE into its Ubuntu path (the /p flag in WSLENV), so no
+    # path is spliced into the script and no working directory is relied on (--cd can fall back to home, and a
+    # login profile can change directory). The script below checks the files, strips the Windows line endings
+    # into a temporary file (so a failed read or sed stops here, not inside bash <(...) as an empty script),
+    # and returns the exit status of install.sh. It has no double quotes (they would break the wsl.exe command
+    # line): IFS is emptied and globbing turned off so an unquoted path with spaces or apostrophes stays whole.
+    $install = @'
+set -f; IFS=; src=$POCKET_ENGINEER_SOURCE
+case $src in /*) ;; *) echo 'Could not find the installer files (no source folder).' >&2; exit 1;; esac
+[ -r $src/install.sh ] && [ -r $src/usai.py ] || { echo 'Could not read the installer files.' >&2; exit 1; }
+tmp=$(mktemp) || exit 1
+sed 's/\r$//' $src/install.sh > $tmp && [ -s $tmp ] || { rm -f $tmp; echo 'Could not read install.sh.' >&2; exit 1; }
+bash $tmp $@; status=$?; rm -f $tmp; exit $status
+'@
+    $command = "set -- $($Choices -join ' '); " + ($install.Trim() -replace '\r?\n', '; ')
+    $oldSource = $env:POCKET_ENGINEER_SOURCE
+    $oldWslenv = $env:WSLENV
+    $env:POCKET_ENGINEER_SOURCE = $LinuxSource
+    $env:WSLENV = if ($oldWslenv) { "POCKET_ENGINEER_SOURCE/p:$oldWslenv" } else { 'POCKET_ENGINEER_SOURCE/p' }
+    try { $code = Invoke-Linux $Distro $command $LinuxSource }
+    finally { $env:POCKET_ENGINEER_SOURCE = $oldSource; $env:WSLENV = $oldWslenv }
+    if ($code -ne 0) {
         Fail 'Pocket Engineer did not finish installing. Read the message above, then run "Install Engineer" again.'
     }
     Say ''
@@ -112,38 +141,29 @@ function Install-Tools([string]$Distro, [string[]]$Choices) {
 }
 
 function Add-Shortcuts([string]$Distro) {
-    $desktop = [Environment]::GetFolderPath('Desktop')
     $installed = (Get-LinuxOutput $Distro "$Launcher installed") -split "`n" |
         ForEach-Object { $_.Trim() }
-    $items = @(
-        @('Pi (AI assistant)', 'pi', 12, 'pi'),
-        @('Copilot (AI assistant)', 'copilot', 12, 'copilot'),
-        @('Update USAi key', 'key', 47, $null),
-        @('AI usage dashboard', 'usage', 13, 'agentsview')
+    $rows = @(
+        @{ action = 'pi'; icon = 12; tool = 'pi' },
+        @{ action = 'copilot'; icon = 12; tool = 'copilot' },
+        @{ action = 'key'; icon = 47; tool = $null },
+        @{ action = 'usage'; icon = 13; tool = 'agentsview' }
     )
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $script = Join-Path $EngineerHome 'Engineer.ps1'
-    $add = @()
-    $remove = @()
-    foreach ($item in $items) {
-        if ($null -eq $item[3] -or $installed -contains $item[3]) {
-            $add += @{
-                name = $item[0]; target = $powershell; icon = $item[2]; workingDirectory = $EngineerHome
-                arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -Action $($item[1])"
-            }
-        } else {
-            $remove += $item[0]
+    $add = @($rows | Where-Object { -not $_.tool -or $installed -contains $_.tool } | ForEach-Object {
+        @{
+            name = $ActionTitles[$_.action]; target = $powershell; icon = $_.icon; workingDirectory = $EngineerHome
+            arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -Action $($_.action)"
         }
-    }
-    Sync-Shortcuts $desktop $add $remove
+    })
+    # Sync-Shortcuts keeps any name that is also in $add, so every managed name can go in $remove.
+    Sync-Shortcuts '' $add ([string[]]@($ActionTitles.Values))
     Say 'Shortcuts added to your desktop.' 'Green'
 }
 
 Say 'Pocket Engineer installer' 'Green'
 Say 'You can run this again at any time; it continues where it left off.'
-Say ''
-Say 'On Zscaler? The installer copies its certificate from Windows. If that fails, it asks you' 'Yellow'
-Say 'to get zscaler-root.crt from a teammate and put it next to "Install Engineer".' 'Yellow'
 Say ''
 Copy-Scripts
 Ensure-Wsl
