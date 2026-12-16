@@ -126,36 +126,11 @@ safe, though it should not be committed to this repository.
 
 ## Technical details
 
-Inside Ubuntu (24.04+ on WSL2), `linux/install.sh` installs pinned,
-SHA-256-verified copies of Node.js, Pi (`@earendil-works/pi-coding-agent`),
-Copilot CLI (`@github/copilot`), and AgentsView under
-`~/.local/share/pocket-engineer`. Outside that folder, it installs only missing
-base packages (`curl`, `python3`, `xz-utils`, `ca-certificates`) and, on
-Zscaler networks, registers `/usr/local/share/ca-certificates/zscaler-root.crt`.
-
-`~/.local/share/pocket-engineer/usai.py` connects each tool to USAi
-(`https://api.gsa.usai.gov/api/v1`):
-
-- `usai.py pi` — updates the `usai` provider in `~/.pi/agent/models.json`
-  (preserving other providers) and launches Pi.
-- `usai.py copilot` — launches Copilot CLI with `COPILOT_PROVIDER_*` variables
-  for USAi while keeping your `~/.copilot` settings intact.
-- `usai.py key` — writes your key to `~/.config/pocket-engineer/usai-api-key`
-  (`0600`). Pi and Copilot call `usai.py print-key` per request, so the key
-  never enters config files, CLI arguments, or environment variables.
-- `usai.py dashboard [PORT]` — serves AgentsView at `http://127.0.0.1:18088/`
-  (or another `PORT`) over your local Pi and Copilot session directories.
-- `usai.py installed` — prints which of `pi`, `copilot` and `agentsview` are
-  installed. `pi`, `copilot` and `dashboard` check their tool first, so a
-  missing tool fails before any USAi call or config write.
-- `usai.py migrate` — moves an earlier `simple-engineer` installation
-  (`~/.local/share/simple-engineer` and `~/.config/simple-engineer`, including
-  your saved key) to `pocket-engineer`. The installer runs it once, after it
-  installs the base packages and before it creates the install folder, so
-  re-running the installer migrates old installs. No other
-  command migrates, so `print-key` (run for every model request) never reads
-  your shell rc files. Migration is best effort: a step that fails prints one
-  warning, and the other steps still run. The key stays a regular file with mode `0600`.
+- `linux/install.sh` installs into `~/.local/share/pocket-engineer` inside Ubuntu (24.04+ on WSL2). Node.js and AgentsView downloads are SHA-256-checked; the Pi (`@earendil-works/pi-coding-agent`) and Copilot CLI (`@github/copilot`) npm packages are pinned to a version but not hash-checked.
+- Outside that folder it installs only missing base packages (`curl`, `python3`, `xz-utils`, `ca-certificates`) and, on Zscaler networks, `/usr/local/share/ca-certificates/zscaler-root.crt`.
+- `usai.py` connects Pi and Copilot to USAi (`https://api.gsa.usai.gov/api/v1`): it refreshes the model list, updates `~/.pi/agent/models.json` (other providers kept) for Pi, and sets `COPILOT_PROVIDER_*` for Copilot.
+- Your key lives in `~/.config/pocket-engineer/usai-api-key` (`0600`); Pi and Copilot call `usai.py print-key` per request, so it never enters config files, arguments, or environment variables.
+- `usai.py migrate` moves an earlier `simple-engineer` install (including your key) to `pocket-engineer`. Only the installer runs it, so re-running the installer migrates old installs.
 
 ## Tests
 
