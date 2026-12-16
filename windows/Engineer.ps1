@@ -9,8 +9,8 @@ param(
 
 $distro = Require-Installed
 
-function Open-Assistant([string]$Title, [string]$Name) {
-    $Host.UI.RawUI.WindowTitle = $Title
+function Open-Assistant([string]$Name) {
+    $Host.UI.RawUI.WindowTitle = $ActionTitles[$Name]
     Say 'Updating the USAi model list...' 'Cyan'
     if ((Invoke-Linux $distro "$Launcher $Name") -ne 0) { Pause-Window }
 }
@@ -23,10 +23,9 @@ function Test-Dashboard {
 }
 
 switch ($Action) {
-    'pi' { Open-Assistant 'Pi (AI assistant)' 'pi' }
-    'copilot' { Open-Assistant 'Copilot (AI assistant)' 'copilot' }
+    { $_ -in 'pi', 'copilot' } { Open-Assistant $Action }
     'key' {
-        $Host.UI.RawUI.WindowTitle = 'Update USAi key'
+        $Host.UI.RawUI.WindowTitle = $ActionTitles[$Action]
         Say 'Get your key from the USAi website, copy it, then paste it below.' 'Cyan'
         Say 'Tip: right-click pastes in this window. The key stays hidden while you paste.'
         Say ''
@@ -37,11 +36,11 @@ switch ($Action) {
         if (-not (Test-Dashboard)) {
             Say 'Starting the AI usage dashboard...' 'Cyan'
             # The hidden process keeps Ubuntu (and the dashboard) running until you sign out.
-            Start-Process -WindowStyle Hidden -FilePath 'wsl.exe' `
-                -ArgumentList "-d $distro --cd ~ --exec bash -lc `"$Launcher dashboard $DashboardPort`""
+            $dashboard = Start-Process -WindowStyle Hidden -FilePath 'wsl.exe' -PassThru `
+                -ArgumentList (Get-WslArguments $distro "$Launcher dashboard $DashboardPort")
             $deadline = (Get-Date).AddSeconds(60)
             while (-not (Test-Dashboard)) {
-                if ((Get-Date) -gt $deadline) { Fail 'The dashboard did not start. Run "Install Engineer" again.' }
+                if ($dashboard.HasExited -or (Get-Date) -gt $deadline) { Fail 'The dashboard did not start. Run "Install Engineer" again.' }
                 Start-Sleep -Seconds 1
             }
         }
