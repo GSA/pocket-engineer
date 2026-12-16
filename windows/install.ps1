@@ -56,7 +56,7 @@ function Ensure-User([string]$Distro) {
     # default in /etc/wsl.conf: it replaces an existing default= under [user], or adds [user] when missing.
     # ($2 only lets tests point at another file.)
     $setup = @'
-usermod -aG sudo $1; conf=${2:-/etc/wsl.conf}; if grep -q '^\[user\]' $conf 2>/dev/null; then sed -i -e '/^\[user\]/,/^\[/{/^default *=/d}' -e '/^\[user\]/a default='$1 $conf; else printf '\n[user]\ndefault=%s\n' $1 >> $conf; fi
+usermod -aG sudo $1; conf=${2:-/etc/wsl.conf}; if grep -q '^\[user\]' $conf 2>/dev/null; then sed -i -e '/^\[user\]/,/^\[/{/^[[:space:]]*default[[:space:]]*=/d}' -e '/^\[user\]/a default='$1 $conf; else printf '\n[user]\ndefault=%s\n' $1 >> $conf; fi
 '@
     & wsl.exe -d $Distro -u root --exec sh -ec $setup.Trim() sh $name | Out-Null
     if ($LASTEXITCODE -ne 0) {

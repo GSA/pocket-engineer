@@ -68,6 +68,12 @@ class EnsureUserSnippet(unittest.TestCase):
         self.assertEqual(self.conf.read_text(),
                          "[automount]\ndefault=keep\n[user]\ndefault=jsmith\n[x]\ndefault=keep\n")
 
+    def test_an_indented_or_tab_separated_default_is_replaced(self):
+        self.stub_usermod()
+        self.conf.write_text("[user]\n  default=root\n\tdefault\t=other\n[x]\n default=keep\n")
+        self.assertEqual(self.run_snippet().returncode, 0)
+        self.assertEqual(self.conf.read_text(), "[user]\ndefault=jsmith\n[x]\n default=keep\n")
+
     def test_running_twice_changes_nothing_more(self):
         self.stub_usermod()
         self.conf.write_text("[user]\n")
