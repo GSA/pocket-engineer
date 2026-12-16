@@ -108,9 +108,28 @@ function Install-Tools([string]$Distro, [string[]]$Choices) {
     if (-not (Test-Path (Join-Path $LinuxSource 'install.sh'))) {
         Fail 'Could not find the installer files. Unzip the whole download, then run "Install Engineer" again.'
     }
-    # Start in the installer's own folder (a Windows path wsl.exe understands), so no path is spliced into the script.
-    $command = "POCKET_ENGINEER_SOURCE=`$PWD bash <(sed 's/\r`$//' install.sh) $($Choices -join ' ')"
-    if ((Invoke-Linux $Distro $command $LinuxSource) -ne 0) {
+    # wsl.exe turns the Windows path in POCKET_ENGINEER_SOURCE into its Ubuntu path (the /p flag in WSLENV), so no
+    # path is spliced into the script and no working directory is relied on (--cd can fall back to home, and a
+    # login profile can change directory). The script below checks the files, strips the Windows line endings
+    # into a temporary file (so a failed read or sed stops here, not inside bash <(...) as an empty script),
+    # and returns the exit status of install.sh. It has no double quotes (they would break the wsl.exe command
+    # line): IFS is emptied and globbing turned off so an unquoted path with spaces or apostrophes stays whole.
+    $install = @'
+set -f; IFS=; src=$POCKET_ENGINEER_SOURCE
+case $src in /*) ;; *) echo 'Could not find the installer files (no source folder).' >&2; exit 1;; esac
+[ -r $src/install.sh ] && [ -r $src/usai.py ] || { echo 'Could not read the installer files.' >&2; exit 1; }
+tmp=$(mktemp) || exit 1
+sed 's/\r$//' $src/install.sh > $tmp && [ -s $tmp ] || { rm -f $tmp; echo 'Could not read install.sh.' >&2; exit 1; }
+bash $tmp $@; status=$?; rm -f $tmp; exit $status
+'@
+    $command = "set -- $($Choices -join ' '); " + ($install.Trim() -replace '\r?\n', '; ')
+    $oldSource = $env:POCKET_ENGINEER_SOURCE
+    $oldWslenv = $env:WSLENV
+    $env:POCKET_ENGINEER_SOURCE = $LinuxSource
+    $env:WSLENV = if ($oldWslenv) { "POCKET_ENGINEER_SOURCE/p:$oldWslenv" } else { 'POCKET_ENGINEER_SOURCE/p' }
+    try { $code = Invoke-Linux $Distro $command $LinuxSource }
+    finally { $env:POCKET_ENGINEER_SOURCE = $oldSource; $env:WSLENV = $oldWslenv }
+    if ($code -ne 0) {
         Fail 'Pocket Engineer did not finish installing. Read the message above, then run "Install Engineer" again.'
     }
     Say ''
