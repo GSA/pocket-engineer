@@ -48,6 +48,7 @@ Follow these steps in order:
 If setup stops, fix what the message describes and double-click
 **Install Engineer** again. It continues where it left off. You can re-run it
 any time to add Pi, Copilot, or the usage dashboard.
+To remove an unwanted desktop shortcut, move it to the Recycle Bin.
 
 ## Desktop shortcuts
 

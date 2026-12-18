@@ -157,8 +157,7 @@ function Add-Shortcuts([string]$Distro) {
             arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -Action $($_.action)"
         }
     })
-    # Sync-Shortcuts keeps any name that is also in $add, so every managed name can go in $remove.
-    Sync-Shortcuts '' $add ([string[]]@($ActionTitles.Values))
+    Sync-Shortcuts -Add $add
     Say 'Shortcuts added to your desktop.' 'Green'
 }
 
