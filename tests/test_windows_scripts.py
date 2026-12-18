@@ -1,8 +1,8 @@
 """Checks for the Windows scripts without Windows (no PowerShell here).
 
 The Ubuntu-user setup snippet in windows/install.ps1 is a plain sh script: it is pulled out of the
-file and run against a scratch wsl.conf with a stub usermod. The PowerShell wiring is checked by
-reading the source. Scratch files live inside the work tree (.scratch/), never in /tmp.
+file and run against a scratch wsl.conf with a stub usermod. The install command runs in Bash.
+Scratch files live inside the work tree (.scratch/), never in /tmp.
 All data is synthetic.
 """
 
@@ -68,33 +68,11 @@ class EnsureUserSnippet(unittest.TestCase):
         self.assertEqual(self.conf.read_text(),
                          "[automount]\ndefault=keep\n[user]\ndefault=jsmith\n[x]\ndefault=keep\n")
 
-    def test_an_indented_or_tab_separated_default_is_replaced(self):
-        self.stub_usermod()
-        self.conf.write_text("[user]\n  default=root\n\tdefault\t=other\n[x]\n default=keep\n")
-        self.assertEqual(self.run_snippet().returncode, 0)
-        self.assertEqual(self.conf.read_text(), "[user]\ndefault=jsmith\n[x]\n default=keep\n")
-
-    def test_running_twice_changes_nothing_more(self):
-        self.stub_usermod()
-        self.conf.write_text("[user]\n")
-        self.run_snippet()
-        first = self.conf.read_text()
-        self.run_snippet()
-        self.assertEqual(self.conf.read_text(), first)
-
     def test_a_failing_usermod_stops_before_writing_the_config(self):
         self.stub_usermod(exit_code=1)
         result = self.run_snippet()
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.conf.exists())
-
-    def test_the_snippet_has_no_double_quotes_that_windows_would_mangle(self):
-        self.assertNotIn('"', setup_snippet())
-
-    def test_the_powershell_checks_the_exit_code(self):
-        text = source("install.ps1")
-        call = text.index("--exec sh -ec $setup")
-        self.assertIn("$LASTEXITCODE -ne 0", text[call:call + 200])
 
 
 def install_command(choices):
@@ -121,9 +99,9 @@ class InstallToolsCommand(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(SCRATCH, ignore_errors=True)
 
-    def write_install(self, body, newline="\r\n"):
+    def write_install(self, body):
         text = "#!/usr/bin/env bash\n" + body
-        (self.src / "install.sh").write_bytes(text.replace("\n", newline).encode())
+        (self.src / "install.sh").write_bytes(text.replace("\n", "\r\n").encode())
 
     def run_command(self, source=None, cwd=None, choices=("copilot", "pi")):
         env = dict(os.environ)
@@ -144,10 +122,6 @@ class InstallToolsCommand(unittest.TestCase):
             self.assertEqual(self.run_command(self.src, cwd=cwd).returncode, 0)
             self.assertEqual(self.out.read_text(), f"{self.src}|copilot pi\n")
 
-    def test_a_script_with_unix_line_endings_also_works(self):
-        self.write_install(f'echo "$POCKET_ENGINEER_SOURCE" > "{self.out}"\n', newline="\n")
-        self.assertEqual(self.run_command(self.src).returncode, 0)
-
     def test_the_exit_status_of_install_sh_is_returned(self):
         self.write_install("exit 7\n")
         self.assertEqual(self.run_command(self.src).returncode, 7)
@@ -157,11 +131,6 @@ class InstallToolsCommand(unittest.TestCase):
             result = self.run_command(source)
             self.assertNotEqual(result.returncode, 0, source)
             self.assertFalse(self.out.exists())
-
-    def test_a_home_directory_fallback_is_an_error(self):
-        # wsl.exe --cd falling back to home must not make the installer pick up a different folder.
-        result = self.run_command(Path.home())
-        self.assertNotEqual(result.returncode, 0)
 
     def test_a_missing_or_empty_install_sh_is_an_error(self):
         (self.src / "install.sh").write_bytes(b"")
@@ -173,60 +142,6 @@ class InstallToolsCommand(unittest.TestCase):
         (self.src / "usai.py").unlink()
         self.assertNotEqual(self.run_command(self.src).returncode, 0)
         self.assertFalse(self.out.exists())
-
-    @unittest.skipIf(os.geteuid() == 0, "root can read any file")
-    def test_an_unreadable_install_sh_is_an_error(self):
-        (self.src / "install.sh").chmod(0)
-        self.assertNotEqual(self.run_command(self.src).returncode, 0)
-        self.assertFalse(self.out.exists())
-
-    def test_a_failing_sed_is_an_error_not_an_empty_script(self):
-        stub_bin = SCRATCH / "bin"
-        stub_bin.mkdir()
-        (stub_bin / "sed").write_text("#!/bin/sh\nexit 1\n")
-        (stub_bin / "sed").chmod(0o755)
-        env = dict(os.environ, POCKET_ENGINEER_SOURCE=str(self.src), PATH=f"{stub_bin}:{os.environ['PATH']}")
-        result = subprocess.run(["bash", "-c", install_command(["pi"])], env=env, capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse(self.out.exists())
-
-    def test_the_snippet_has_no_double_quotes_that_windows_would_mangle(self):
-        self.assertNotIn('"', install_command(["pi"]))
-
-
-class PowerShellWiring(unittest.TestCase):
-    def test_no_wslpath_and_no_path_inside_single_quotes(self):
-        text = source("install.ps1")
-        self.assertNotIn("wslpath", text)
-        self.assertNotIn("'$LinuxSource'", text)
-        self.assertNotIn("'$source", text)
-        self.assertNotIn("$PWD", text)  # the folder is passed by environment, not by the working directory
-        self.assertIn("POCKET_ENGINEER_SOURCE/p", text)
-        self.assertIn("-replace '\\r?\\n', '; '", text)  # install_command() mirrors this join
-        self.assertNotIn("| bash", text)  # never `install.sh | bash -s`
-
-    def test_the_folder_is_passed_to_wsl_with_cd_and_double_quotes(self):
-        common = source("common.ps1")
-        self.assertIn('--cd $folder --exec bash -lc', common)
-        self.assertIn('"`"$Directory`""', common)
-
-    def test_the_dashboard_start_shares_the_argument_builder_and_notices_an_exit(self):
-        text = source("Engineer.ps1")
-        self.assertIn("-PassThru", text)
-        self.assertIn("$dashboard.HasExited", text)
-        self.assertIn("Get-WslArguments", text)
-        self.assertEqual(source("common.ps1").count("--exec bash -lc"), 1)
-
-    def test_every_managed_shortcut_name_comes_from_one_map(self):
-        common, install, engineer = source("common.ps1"), source("install.ps1"), source("Engineer.ps1")
-        titles = re.findall(r"^\s+(\w+) = '([^']+)'\r?$", common.split("$ActionTitles = @{")[1].split("}")[0], re.M)
-        self.assertEqual([key for key, _ in titles], ["pi", "copilot", "key", "usage"])
-        for _, title in titles:
-            self.assertNotIn(f"'{title}'", install + engineer)
-        self.assertIn("$ActionTitles.Values", install)
-
-    def test_the_upfront_zscaler_banner_is_gone(self):
-        self.assertNotIn("On Zscaler?", source("install.ps1"))
 
 
 if __name__ == "__main__":

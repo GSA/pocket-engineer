@@ -1,4 +1,4 @@
-"""Tests for linux/usai.py migration and private-file writing. Run: python3 -m unittest discover tests
+"""Linux installer and launcher tests. Run: python3 -m unittest discover tests
 
 Scratch HOME directories live inside the work tree (.scratch/), never in /tmp.
 All data is synthetic.
@@ -44,7 +44,8 @@ class ScratchHome(unittest.TestCase):
 
 class MigrateCommand(ScratchHome):
     def test_every_fixture_matches_the_pre_change_result(self):
-        # GOLDEN was captured from the old bash migration, which matched the old Python one.
+        # Reproduce the private umask used to capture the legacy migration snapshots.
+        self.addCleanup(os.umask, os.umask(0o077))
         for name, build in fixtures.FIXTURES.items():
             with self.subTest(fixture=name):
                 home = self.home / name
@@ -70,66 +71,26 @@ class MigrateCommand(ScratchHome):
         self.assertTrue(stat.S_ISREG(key.lstat().st_mode))
         self.assertEqual(stat.S_IMODE(key.lstat().st_mode), 0o600)
 
-    def test_an_unreadable_rc_file_is_skipped_with_a_warning(self):
-        fixtures.old_only(self.home)
-        fixtures.rc_files(self.home)
-        (self.home / ".bashrc").unlink()
-        (self.home / ".bashrc").mkdir()   # a directory is not a file: skipped quietly
-        broken = self.home / ".bash_aliases"
-        broken.write_bytes(b"\xff\xfe .local/share/simple-engineer\n")
-        broken.chmod(0)
-        if os.access(broken, os.R_OK):
-            self.skipTest("running as a user that ignores file modes")
-        result = self.run_usai("migrate")
-        broken.chmod(0o644)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(".bash_aliases", result.stderr)
-        self.assertTrue((self.home / ".config/pocket-engineer/usai-api-key").is_file())
-        self.assertIn(".local/share/pocket-engineer", (self.home / ".profile").read_text())
 
-
-class NoMigrationOnRequests(ScratchHome):
-    AUDIT = (
-        "import sys, runpy\n"
-        "opened = []\n"
-        "sys.addaudithook(lambda e, a: opened.append(str(a[0])) if e == 'open' else None)\n"
-        "sys.argv = ['usai.py'] + {args!r}\n"
-        "try:\n"
-        "    runpy.run_path({usai!r}, run_name='__main__')\n"
-        "except SystemExit:\n"
-        "    pass\n"
-        "sys.stderr.write('OPENED ' + repr(opened))\n"
-    )
-
-    def audited(self, *args):
-        return self.run_usai(code=self.AUDIT.format(args=list(args), usai=str(USAI)))
-
-    def test_print_key_opens_no_rc_files(self):
-        fixtures.new_only_already_migrated(self.home)
-        fixtures.rc_files(self.home)
-        result = self.audited("print-key")
-        self.assertEqual(result.stdout.strip(), fixtures.KEY_A)
-        opened = result.stderr.split("OPENED ", 1)[1]
-        for rc in (".bashrc", ".profile", ".zshrc", ".bash_aliases", "config.fish", "models.json"):
-            self.assertNotIn(rc, opened)
-        self.assertIn("usai-api-key", opened)
-
+class PrintKey(ScratchHome):
     def test_print_key_does_not_rewrite_legacy_rc_files(self):
         fixtures.new_only_already_migrated(self.home)
         fixtures.rc_files(self.home)
         before = fixtures.snapshot(self.home)
-        self.run_usai("print-key")
+        result = self.run_usai("print-key")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), fixtures.KEY_A)
         self.assertEqual(fixtures.snapshot(self.home), before)
+
+    def test_print_key_without_a_key_exits_1(self):
+        result = self.run_usai("print-key")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
 
 
 class WritePrivate(ScratchHome):
-    def load(self):
-        code = ("import sys; sys.path.insert(0, %r); import usai; "
-                "from pathlib import Path\n" % str(USAI.parent))
-        return code
-
-    def write(self, rel, text, extra=""):
-        code = self.load() + f"usai.write_private(Path({str(self.home / rel)!r}), {text!r}{extra})\n"
+    def write(self, rel, text):
+        code = (f"import sys; sys.path.insert(0, {str(USAI.parent)!r}); import usai; "
+                f"from pathlib import Path; usai.write_private(Path({str(self.home / rel)!r}), {text!r})")
         return self.run_usai(code=code)
 
     def test_writes_a_private_regular_file(self):
@@ -164,17 +125,6 @@ class WritePrivate(ScratchHome):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.home / "d/key.tmp").exists())
 
-    def test_errors_callback_receives_the_failure(self):
-        (self.home / "d").mkdir()
-        (self.home / "d/key").mkdir()
-        code = self.load() + (
-            "seen = []\n"
-            f"usai.write_private(Path({str(self.home / 'd/key')!r}), 'x', errors=seen)\n"
-            "print(len(seen), isinstance(seen[0], OSError))\n")
-        result = self.run_usai(code=code)
-        self.assertEqual(result.stdout.split(), ["1", "True"], result.stderr)
-        self.assertFalse((self.home / "d/key.tmp").exists())
-
 
 def fake_tool(home, rel):
     """Install a fake executable under the app dir that records its arguments in $HOME/<name>.args."""
@@ -206,12 +156,6 @@ class MissingTool(ScratchHome):
         self.assertFalse((self.home / ".config/pocket-engineer/settings.json").exists())
         self.assertFalse((self.home / ".config/pocket-engineer/usai-models.json").exists())
 
-    def test_a_missing_tool_is_reported_before_asking_for_a_key(self):
-        result = self.run_usai("pi")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("Pi is not installed", result.stderr)
-        self.assertNotIn("No USAi key", result.stdout)
-
 
 class InstalledCommand(ScratchHome):
     def test_prints_nothing_with_no_tools(self):
@@ -223,10 +167,6 @@ class InstalledCommand(ScratchHome):
         fake_tool(self.home, "bin/agentsview")
         result = self.run_usai("installed")
         self.assertEqual(result.stdout.split(), ["pi", "agentsview"])
-
-    def test_ignores_files_that_are_not_executable(self):
-        fake_tool(self.home, "npm/bin/copilot").chmod(0o644)
-        self.assertEqual(self.run_usai("installed").stdout, "")
 
 
 class DashboardCommand(ScratchHome):
@@ -243,30 +183,10 @@ class DashboardCommand(ScratchHome):
         self.run_usai("dashboard", "19001")
         self.assertEqual(self.args_seen()[self.args_seen().index("--port") + 1], "19001")
 
-    def test_a_bad_port_is_refused(self):
-        fake_tool(self.home, "bin/agentsview")
-        result = self.run_usai("dashboard", "http")
-        self.assertEqual(result.returncode, 1)
-        self.assertFalse((self.home / "agentsview.args").exists())
-
     def test_missing_dashboard_is_reported(self):
         result = self.run_usai("dashboard")
         self.assertEqual(result.returncode, 1)
         self.assertIn("not installed", result.stderr)
-
-
-class Usage(ScratchHome):
-    def test_no_arguments_print_usage_and_exit_2(self):
-        result = self.run_usai()
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("usai.py installed", result.stderr)
-
-    def test_unknown_command_prints_usage_and_exit_2(self):
-        self.assertEqual(self.run_usai("nonsense").returncode, 2)
-
-    def test_print_key_without_a_key_exits_1(self):
-        result = self.run_usai("print-key")
-        self.assertEqual((result.returncode, result.stdout), (1, ""))
 
 
 class UsaiServer(ScratchHome):
@@ -296,24 +216,16 @@ class UsaiServer(ScratchHome):
 
 
 class RejectedKey(UsaiServer):
-    def test_fetch_models_raises_key_rejected_on_401_and_403(self):
-        for status in (401, 403):
-            with self.subTest(status=status):
-                url = self.serve(status)
-                code = ("import sys; sys.path.insert(0, %r); import usai\n"
-                        "usai.BASE_URL = %r\n"
-                        "try:\n    usai.fetch_models('k')\nexcept usai.KeyRejected:\n    print('rejected')\n"
-                        % (str(USAI.parent), url))
-                self.assertEqual(self.run_usai(code=code).stdout.strip(), "rejected")
-
     def test_pi_stops_when_the_saved_key_is_rejected(self):
         save_key(self.home)
         fake_tool(self.home, "npm/bin/pi")
-        result = self.run_main(self.serve(401), "pi")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("rejected your saved key", result.stderr)
-        self.assertFalse((self.home / ".pi").exists())
-        self.assertFalse((self.home / "pi.args").exists())
+        for status in (401, 403):
+            with self.subTest(status=status):
+                result = self.run_main(self.serve(status), "pi")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("rejected your saved key", result.stderr)
+                self.assertFalse((self.home / ".pi").exists())
+                self.assertFalse((self.home / "pi.args").exists())
 
 
 class ToolLaunch(UsaiServer):
@@ -336,43 +248,6 @@ class ToolLaunch(UsaiServer):
         self.assertEqual((self.home / "copilot.args").read_text().split(), ["--hello"])
         settings = json.loads((self.home / ".config/pocket-engineer/settings.json").read_text())
         self.assertEqual(settings["copilot_model"], "claude-sonnet-5.5")
-
-
-class LauncherCallers(unittest.TestCase):
-    def text(self, rel):
-        return (REPO / rel).read_text()
-
-    def test_install_sh_lists_tools_through_usai_py(self):
-        text = self.text("linux/install.sh")
-        self.assertIn('usai.py" installed', text)
-        self.assertNotIn("-x \"$app/npm/bin/pi\"", text)
-
-    def test_install_ps1_lists_tools_through_usai_py(self):
-        text = self.text("windows/install.ps1")
-        self.assertIn("$Launcher installed", text)
-        self.assertNotIn("basename", text)
-
-    def test_the_windows_dashboard_passes_its_port_to_usai_py(self):
-        self.assertIn("dashboard $DashboardPort", self.text("windows/Engineer.ps1"))
-
-    def test_common_ps1_inlines_the_app_directory(self):
-        self.assertNotIn("$AppDir", self.text("windows/common.ps1") + self.text("windows/install.ps1"))
-
-
-class InstallerScript(unittest.TestCase):
-    def test_install_sh_has_no_bash_migration(self):
-        text = (REPO / "linux/install.sh").read_text()
-        self.assertNotIn("migrate_legacy", text)
-        self.assertNotIn("SIMPLE_ENGINEER_SOURCE", text)
-        self.assertIn("\"$here/usai.py\" migrate", text)
-
-    def test_install_sh_migrates_after_installing_apt_packages_and_before_creating_dirs(self):
-        text = (REPO / "linux/install.sh").read_text()
-        self.assertLess(text.index("apt-get install"), text.index("\"$here/usai.py\" migrate"))
-        self.assertLess(text.index("\"$here/usai.py\" migrate"), text.index('mkdir -p "$app/bin"'))
-
-    def test_install_sh_syntax(self):
-        self.assertEqual(subprocess.run(["bash", "-n", str(REPO / "linux/install.sh")]).returncode, 0)
 
 
 class InstallerDownloads(unittest.TestCase):

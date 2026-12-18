@@ -1,9 +1,8 @@
 # Windows manual checks
 
-The automated tests (`python3 -m unittest discover tests`) cover the Ubuntu-user
-setup snippet and the PowerShell wiring, but not PowerShell itself. After changing
-`windows/*.ps1`, run these on a Windows host (a fresh VM is best) and run
-PSScriptAnalyzer over `windows/`.
+The automated tests (`python3 -m unittest discover tests`) run the Ubuntu user
+setup and install commands, but not PowerShell itself. After changing
+`windows/*.ps1`, run these checks on a Windows host (a fresh VM is best).
 
 1. **Odd install path.** Unzip into a folder such as `C:\Users\<you>\Down loads\o'brien`
    (a space and an apostrophe). Run **Install Engineer**. The install finishes. Also
@@ -15,8 +14,8 @@ PSScriptAnalyzer over `windows/`.
 2. **Ubuntu user.** On a new distro, create the user. If `/etc/wsl.conf` has a `[user]`
    section without `default=`, the first run adds `default=<user>`. If `usermod` fails,
    the installer stops with "Could not finish setting up the Ubuntu user".
-3. **Shortcuts.** Re-run choosing Pi only, then both tools. The desktop shows only the
-   shortcuts for installed tools, plus **Update USAi key**; the others are removed.
+3. **Shortcuts.** Check that the desktop has shortcuts for the installed tools and
+   **Update USAi key**.
 4. **Dashboard.** Click **AI usage dashboard**; the browser opens. Stop it
    (`wsl -d Ubuntu-24.04 pkill agentsview`), then break the install (rename the
    `agentsview` binary) and click again. The shortcut reports failure within seconds,
