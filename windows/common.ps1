@@ -3,10 +3,14 @@
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'   # make wsl.exe print UTF-8 instead of UTF-16
 
+# The names used in messages and paths. Change them here only.
+$ProductSlug = 'pocket-engineer'
+$InstallerName = 'Install Engineer'
+
 $EngineerHome = Join-Path $env:LOCALAPPDATA 'Engineer'
 $DistroFile = Join-Path $EngineerHome 'distro.txt'
 $DefaultDistro = 'Ubuntu-24.04'
-$Launcher = 'python3 ~/.local/share/pocket-engineer/usai.py'
+$Launcher = "python3 ~/.local/share/$ProductSlug/usai.py"
 $DashboardPort = 18088
 
 # One title per desktop shortcut. The shortcuts and the window titles both use these names.
@@ -26,6 +30,11 @@ function Fail([string]$Text) {
     Say $Text 'Red'
     Pause-Window
     exit 1
+}
+
+# Fail with the message, then tell the user to run the installer again ($Suffix goes before the final period).
+function Fail-Rerun([string]$Text, [string]$Suffix = '') {
+    Fail "$Text Run ""$InstallerName"" again$Suffix."
 }
 
 function Pause-Window {
@@ -80,6 +89,6 @@ function Get-SavedDistro {
 
 function Require-Installed {
     $distro = Get-SavedDistro
-    if (-not $distro) { Fail 'Pocket Engineer is not installed yet. Run "Install Engineer" first.' }
+    if (-not $distro) { Fail "Pocket Engineer is not installed yet. Run ""$InstallerName"" first." }
     return $distro
 }

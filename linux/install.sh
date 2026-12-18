@@ -49,7 +49,7 @@ if [ ${#missing[@]} -gt 0 ]; then
     sudo apt-get install -y -qq --no-install-recommends "${missing[@]}"
 fi
 
-# Move an old simple-engineer install to pocket-engineer (best effort; see usai.py). Needs python3, installed above.
+# Move an old simple-engineer install to the current name (best effort; see usai.py). Needs python3, installed above.
 python3 "$here/usai.py" migrate
 mkdir -p "$app/bin"
 if [ -f /etc/ssl/certs/ca-certificates.crt ]; then export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt; fi

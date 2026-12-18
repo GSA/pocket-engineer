@@ -2,7 +2,7 @@
 """Connect Pi and GitHub Copilot CLI to USAi.
 
 Commands:
-  usai.py migrate     move an old simple-engineer install to pocket-engineer (the installer runs this)
+  usai.py migrate     move an old simple-engineer install to the current name (the installer runs this)
   usai.py key         save a new USAi key (checked with USAi first)
   usai.py ensure-key  ask for a key only if none is saved yet
   usai.py print-key   print the saved key (Pi and Copilot run this for each request)
@@ -30,6 +30,7 @@ import urllib.request
 from pathlib import Path
 
 APP_NAME = "pocket-engineer"
+RERUN = 'Run "Install Engineer" again'
 
 BASE_URL = "https://api.gsa.usai.gov/api/v1"
 HOME = Path.home()
@@ -305,7 +306,7 @@ def tool_binary(name):
     path, label = TOOLS[name]
     binary = APP / path
     if not os.access(binary, os.X_OK):
-        raise Problem(f"{label} is not installed. Run \"Install Engineer\" again to add it.")
+        raise Problem(f"{label} is not installed. {RERUN} to add it.")
     return str(binary)
 
 
