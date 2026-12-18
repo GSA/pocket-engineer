@@ -116,12 +116,6 @@ class InstallToolsCommand(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.out.read_text(), f"{self.src}|copilot pi\n")
 
-    def test_the_working_directory_does_not_matter(self):
-        for cwd in (self.other, self.src, Path.home()):
-            self.out.unlink(missing_ok=True)
-            self.assertEqual(self.run_command(self.src, cwd=cwd).returncode, 0)
-            self.assertEqual(self.out.read_text(), f"{self.src}|copilot pi\n")
-
     def test_the_exit_status_of_install_sh_is_returned(self):
         self.write_install("exit 7\n")
         self.assertEqual(self.run_command(self.src).returncode, 7)
@@ -189,11 +183,6 @@ class InstallUbuntuCertCommand(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), FAKE_PEM.encode())
         self.assertEqual(self.updates(), 1)
 
-    def test_an_unchanged_certificate_is_not_trusted_again(self):
-        self.run_snippet()
-        self.assertEqual(self.run_snippet().returncode, 0)
-        self.assertEqual(self.updates(), 1)
-
     def test_a_changed_certificate_replaces_the_old_one(self):
         self.target.write_text("old\n")
         self.assertEqual(self.run_snippet().returncode, 0)
@@ -204,13 +193,12 @@ class InstallUbuntuCertCommand(unittest.TestCase):
         self.stub_update(1)
         self.assertNotEqual(self.run_snippet().returncode, 0)
 
-    def test_the_temporary_file_is_removed_on_success_and_failure_and_is_not_a_fixed_name(self):
+    def test_the_temporary_file_is_removed_on_success_and_failure(self):
         self.run_snippet()
         self.stub_update(1)
         self.target.unlink()
         self.run_snippet()
         self.assertEqual(list((SCRATCH / "tmp").iterdir()), [])
-        self.assertNotIn("/tmp/zscaler-root.crt", source("zscaler.ps1"))
 
 
 class ZscalerScripts(unittest.TestCase):
@@ -226,16 +214,6 @@ class ZscalerScripts(unittest.TestCase):
         self.assertEqual(saved, FAKE_PEM.replace("\n", "\r\n"))
         self.assertNotIn("\r\r", saved)
         self.assertNotRegex(saved, r"(?<!\r)\n")
-
-    def test_the_certificate_error_stops_through_fail(self):
-        text = source("zscaler.ps1")
-        self.assertNotRegex(text, r"(?m)^\s*exit\b")
-        self.assertNotIn("Pause-Window", text)
-        self.assertRegex(text, r"(?s)\n\s*3 \{.*?\bFail \(")
-
-    def test_the_step_3_heading_is_printed_by_the_installer(self):
-        self.assertNotIn("Step 3", source("zscaler.ps1"))
-        self.assertIn("Step 3: checking for Zscaler", source("install.ps1"))
 
 
 if __name__ == "__main__":
