@@ -2,7 +2,6 @@
 """Connect Pi and GitHub Copilot CLI to USAi.
 
 Commands:
-  usai.py migrate     move an old simple-engineer install to pocket-engineer (the installer runs this)
   usai.py key         save a new USAi key (checked with USAi first)
   usai.py ensure-key  ask for a key only if none is saved yet
   usai.py print-key   print the saved key (Pi and Copilot run this for each request)
@@ -17,13 +16,10 @@ The key is kept in one private file and never placed in settings, arguments or
 environment variables.
 """
 
-import filecmp
 import getpass
 import json
 import os
 import shlex
-import shutil
-import stat
 import sys
 import urllib.error
 import urllib.request
@@ -43,104 +39,6 @@ PI_DIR = HOME / ".pi/agent"
 TOOLS = {"pi": ("npm/bin/pi", "Pi"), "copilot": ("npm/bin/copilot", "Copilot"),
          "agentsview": ("bin/agentsview", "The AI usage dashboard")}
 CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
-
-# --- Legacy migration from simple-engineer (remove once all installs have migrated) ---
-# Error policy: the migration is best effort. A step that fails prints one warning on
-# stderr, and the next step still runs. The command exits 0, so an old install never
-# blocks a new one. The installer runs it once (`usai.py migrate`); no other command does.
-LEGACY_APP_NAME = "simple-engineer"
-
-
-def _warn(what, error):
-    print(f"warning: migration skipped {what}: {error}", file=sys.stderr)
-
-
-def _migrate_dir(parent):
-    old = parent / LEGACY_APP_NAME
-    new = parent / APP_NAME
-    if old.is_symlink() or not old.is_dir():
-        return
-    if new.is_symlink():
-        new.unlink()
-    if not new.exists():
-        new.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        shutil.move(str(old), str(new))
-        old.symlink_to(APP_NAME)
-        return
-    if new.is_dir():
-        for item in list(old.iterdir()):
-            target = new / item.name
-            if not target.exists() and not target.is_symlink():
-                shutil.move(str(item), str(target))
-            elif item.name == KEY_FILE.name and target.is_file() and target.stat().st_size == 0:
-                shutil.move(str(item), str(target))
-            elif item.name != KEY_FILE.name or (
-                item.is_file() and target.is_file() and filecmp.cmp(str(item), str(target), shallow=False)
-            ):
-                if item.is_dir() and not item.is_symlink():
-                    shutil.rmtree(item)
-                else:
-                    item.unlink()
-        try:
-            old.rmdir()
-            old.symlink_to(APP_NAME)
-        except OSError:
-            pass
-
-
-def _rewrite_legacy_paths(path):
-    if not path.is_file() or path.is_symlink():
-        return
-    original = path.read_text(encoding="utf-8", errors="surrogateescape")
-    updated = (
-        original
-        .replace(f".local/share/{LEGACY_APP_NAME}", f".local/share/{APP_NAME}")
-        .replace(f".config/{LEGACY_APP_NAME}", f".config/{APP_NAME}")
-    )
-    if updated != original:
-        write_private(path, updated, mode=stat.S_IMODE(path.stat().st_mode))
-
-
-def _repoint_link(entry):
-    target = os.readlink(entry)
-    old_part, new_part = f".local/share/{LEGACY_APP_NAME}", f".local/share/{APP_NAME}"
-    if old_part in target:
-        tmp_link = entry.with_name(entry.name + ".tmp")
-        tmp_link.unlink(missing_ok=True)
-        tmp_link.symlink_to(target.replace(old_part, new_part))
-        os.replace(tmp_link, entry)
-
-
-def _tighten_modes():
-    if CONFIG.is_dir() and not CONFIG.is_symlink():
-        os.chmod(CONFIG, 0o700)
-        for path in (KEY_FILE, MODELS_FILE, SETTINGS_FILE):
-            if path.is_file() and not path.is_symlink():
-                os.chmod(path, 0o600)
-    if APP.is_dir() and not APP.is_symlink():
-        os.chmod(APP, 0o700)
-
-
-def migrate_legacy_install():
-    steps = [(str(parent), _migrate_dir, parent) for parent in (HOME / ".local/share", HOME / ".config")]
-    steps.append(("permissions", _tighten_modes))
-    steps += [(str(rc), _rewrite_legacy_paths, rc) for rc in (
-        HOME / ".bashrc", HOME / ".bash_profile", HOME / ".bash_aliases", HOME / ".profile",
-        HOME / ".zshrc", HOME / ".zprofile", HOME / ".zshenv",
-        HOME / ".config/fish/config.fish", PI_DIR / "models.json")]
-    local_bin = HOME / ".local/bin"
-    try:
-        entries = [entry for entry in local_bin.iterdir() if entry.is_symlink()] if local_bin.is_dir() else []
-    except OSError as error:
-        _warn(str(local_bin), error)
-        entries = []
-    steps += [(str(entry), _repoint_link, entry) for entry in entries]
-    for what, step, *args in steps:
-        try:
-            step(*args)
-        except (OSError, shutil.Error) as error:
-            _warn(what, error)
-# --- End legacy migration ---
 
 DEFAULT_MODEL = "claude-sonnet-5.5"
 # Copilot completes tool calls on USAi only with Claude models (checked with Copilot CLI 1.0.111).
@@ -167,26 +65,21 @@ class KeyRejected(Problem):
     """USAi answered 401 or 403 for the key."""
 
 
-def write_private(path, text, mode=0o600, errors=None):
-    """Write text to path through a fresh temporary file, so the result is a regular file with this mode.
-
-    A leftover or symlinked path.tmp is removed first, never followed or reused. The temporary
-    file is removed if the write fails. A failure is raised, or added to the list `errors` if given.
-    """
+def write_private(path, text):
+    """Replace the file atomically without reusing an existing temporary file."""
+    mode = 0o600
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
     try:
         temporary.unlink(missing_ok=True)
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
-        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as stream:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(text)
         os.chmod(temporary, mode)   # the umask may have removed bits at creation
         os.replace(temporary, path)
-    except OSError as error:
+    except (OSError, UnicodeError):
         temporary.unlink(missing_ok=True)
-        if errors is None:
-            raise
-        errors.append(error)
+        raise
 
 
 def read_json(path, default):
@@ -414,7 +307,6 @@ def installed_command():
 
 COMMANDS = {
     "print-key": lambda args: print_key_command(),
-    "migrate": lambda args: migrate_legacy_install(),
     "key": lambda args: key_command(),
     "ensure-key": lambda args: require_key(),
     "installed": lambda args: installed_command(),

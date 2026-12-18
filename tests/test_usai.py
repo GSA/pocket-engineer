@@ -17,13 +17,18 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-import fixtures  # noqa: E402
-
 REPO = Path(__file__).resolve().parent.parent
 USAI = REPO / "linux" / "usai.py"
 SCRATCH = REPO / ".scratch" / "tests"
-GOLDEN = json.loads((Path(__file__).parent / "golden" / "migration.json").read_text())
+TEST_KEY = "synthetic-key-AAAA"
+
+
+def put(home, rel, text, mode=0o644):
+    path = home / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(mode)
+    return path
 
 
 class ScratchHome(unittest.TestCase):
@@ -42,45 +47,12 @@ class ScratchHome(unittest.TestCase):
         return subprocess.run(cmd, env=env, capture_output=True, text=True)
 
 
-class MigrateCommand(ScratchHome):
-    def test_every_fixture_matches_the_pre_change_result(self):
-        # Reproduce the private umask used to capture the legacy migration snapshots.
-        self.addCleanup(os.umask, os.umask(0o077))
-        for name, build in fixtures.FIXTURES.items():
-            with self.subTest(fixture=name):
-                home = self.home / name
-                home.mkdir()
-                build(home)
-                result = subprocess.run([sys.executable, str(USAI), "migrate"],
-                                        env={**os.environ, "HOME": str(home)}, capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(fixtures.snapshot(home), GOLDEN[name])
-
-    def test_migrate_twice_changes_nothing(self):
-        fixtures.old_only(self.home)
-        fixtures.rc_files(self.home)
-        self.run_usai("migrate")
-        first = fixtures.snapshot(self.home)
-        self.assertEqual(self.run_usai("migrate").returncode, 0)
-        self.assertEqual(fixtures.snapshot(self.home), first)
-
-    def test_migrated_key_is_a_private_regular_file(self):
-        fixtures.old_only(self.home)
-        self.run_usai("migrate")
-        key = self.home / ".config/pocket-engineer/usai-api-key"
-        self.assertTrue(stat.S_ISREG(key.lstat().st_mode))
-        self.assertEqual(stat.S_IMODE(key.lstat().st_mode), 0o600)
-
-
 class PrintKey(ScratchHome):
-    def test_print_key_does_not_rewrite_legacy_rc_files(self):
-        fixtures.new_only_already_migrated(self.home)
-        fixtures.rc_files(self.home)
-        before = fixtures.snapshot(self.home)
+    def test_print_key_returns_the_saved_key(self):
+        save_key(self.home)
         result = self.run_usai("print-key")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), fixtures.KEY_A)
-        self.assertEqual(fixtures.snapshot(self.home), before)
+        self.assertEqual(result.stdout, TEST_KEY + "\n")
 
     def test_print_key_without_a_key_exits_1(self):
         result = self.run_usai("print-key")
@@ -102,15 +74,16 @@ class WritePrivate(ScratchHome):
         self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
 
     def test_a_loose_old_tmp_file_does_not_set_the_mode(self):
-        fixtures.put(self.home, "d/key.tmp", "stale", 0o644)
+        put(self.home, "d/key.tmp", "stale")
         self.write("d/key", "secret\n")
         path = self.home / "d/key"
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertFalse((self.home / "d/key.tmp").exists())
 
     def test_a_tmp_symlink_is_not_followed(self):
-        victim = fixtures.put(self.home, "victim.txt", "keep me", 0o644)
-        fixtures.link(self.home, "d/key.tmp", str(victim))
+        victim = put(self.home, "victim.txt", "keep me")
+        (self.home / "d").mkdir()
+        (self.home / "d/key.tmp").symlink_to(victim)
         self.write("d/key", "secret\n")
         path = self.home / "d/key"
         self.assertTrue(stat.S_ISREG(path.lstat().st_mode))
@@ -136,7 +109,7 @@ def fake_tool(home, rel):
 
 
 def save_key(home):
-    fixtures.put(home, ".config/pocket-engineer/usai-api-key", fixtures.KEY_A + "\n", 0o600)
+    put(home, ".config/pocket-engineer/usai-api-key", TEST_KEY + "\n", 0o600)
 
 
 class MissingTool(ScratchHome):

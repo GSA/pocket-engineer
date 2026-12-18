@@ -131,9 +131,8 @@ safe, though it should not be committed to this repository.
 - Outside that folder it installs only missing base packages (`curl`, `python3`, `xz-utils`, `ca-certificates`) and, on Zscaler networks, `/usr/local/share/ca-certificates/zscaler-root.crt`.
 - `usai.py` connects Pi and Copilot to USAi (`https://api.gsa.usai.gov/api/v1`): it refreshes the model list, updates `~/.pi/agent/models.json` (other providers kept) for Pi, and sets `COPILOT_PROVIDER_*` for Copilot.
 - Your key lives in `~/.config/pocket-engineer/usai-api-key` (`0600`); Pi and Copilot call `usai.py print-key` per request, so it never enters config files, arguments, or environment variables.
-- `usai.py migrate` moves an earlier `simple-engineer` install (including your key) to `pocket-engineer`. Only the installer runs it, so re-running the installer migrates old installs.
 
 ## Tests
 
-`python3 -m unittest discover tests` runs the migration and private-file tests.
+`python3 -m unittest discover tests` runs the installer and launcher tests.
 They use synthetic data and a scratch `HOME` under `.scratch/` (git-ignored).
