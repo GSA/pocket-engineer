@@ -26,6 +26,7 @@ import urllib.request
 from pathlib import Path
 
 APP_NAME = "pocket-engineer"
+RERUN = 'Run "Install Engineer" again'
 
 BASE_URL = "https://api.gsa.usai.gov/api/v1"
 HOME = Path.home()
@@ -198,7 +199,7 @@ def tool_binary(name):
     path, label = TOOLS[name]
     binary = APP / path
     if not os.access(binary, os.X_OK):
-        raise Problem(f"{label} is not installed. Run \"Install Engineer\" again to add it.")
+        raise Problem(f"{label} is not installed. {RERUN} to add it.")
     return str(binary)
 
 

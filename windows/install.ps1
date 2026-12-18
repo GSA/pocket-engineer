@@ -1,5 +1,5 @@
 # Installs Pocket Engineer for a Windows user: WSL, Ubuntu, Pi and/or Copilot on USAi, and desktop shortcuts.
-# Started by "Install Engineer.cmd". Safe to run again; it picks up where it left off.
+# Started by the .cmd file next to the windows folder. Safe to run again; it picks up where it left off.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'zscaler.ps1')
@@ -24,11 +24,11 @@ function Ensure-Wsl {
     try {
         Start-Process -FilePath 'wsl.exe' -ArgumentList '--install', '--no-distribution' -Verb RunAs -Wait
     } catch {
-        Fail 'WSL was not turned on (permission was declined). Run "Install Engineer" again and choose "Yes".'
+        Fail-Rerun 'WSL was not turned on (permission was declined).' ' and choose "Yes"'
     }
     if (-not (Test-WslReady)) {
         Say ''
-        Say 'WSL is installed. RESTART YOUR COMPUTER, then double-click "Install Engineer" again.' 'Yellow'
+        Say "WSL is installed. RESTART YOUR COMPUTER, then double-click ""$InstallerName"" again." 'Yellow'
         Pause-Window
         exit 0
     }
@@ -50,7 +50,7 @@ function Ensure-User([string]$Distro) {
     do { $name = (Read-Host 'Choose a user name (lowercase letters, e.g. jsmith)').Trim() }
     until ($name -match '^[a-z][a-z0-9_-]{0,31}$')
     if ((Invoke-Wsl "-d $Distro -u root --exec adduser --gecos , $name") -ne 0) {
-        Fail 'Could not create the Ubuntu user. Run "Install Engineer" again.'
+        Fail-Rerun 'Could not create the Ubuntu user.'
     }
     # One root call: $1 is the user name (already checked above). It adds the user to sudo and makes it the
     # default in /etc/wsl.conf: it replaces an existing default= under [user], or adds [user] when missing.
@@ -60,7 +60,7 @@ usermod -aG sudo $1; conf=${2:-/etc/wsl.conf}; if grep -q '^\[user\]' $conf 2>/d
 '@
     & wsl.exe -d $Distro -u root --exec sh -ec $setup.Trim() sh $name | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        Fail 'Could not finish setting up the Ubuntu user (sudo access or the default user). Run "Install Engineer" again.'
+        Fail-Rerun 'Could not finish setting up the Ubuntu user (sudo access or the default user).'
     }
     & wsl.exe --terminate $Distro | Out-Null
 }
@@ -106,7 +106,7 @@ function Install-Tools([string]$Distro, [string[]]$Choices) {
     Say 'Step 4: installing your choices inside Ubuntu. This takes a few minutes.' 'Cyan'
     Say 'Ubuntu may ask for your Ubuntu password.'
     if (-not (Test-Path (Join-Path $LinuxSource 'install.sh'))) {
-        Fail 'Could not find the installer files. Unzip the whole download, then run "Install Engineer" again.'
+        Fail-Rerun 'Could not find the installer files. Unzip the whole download.'
     }
     # wsl.exe turns the Windows path in POCKET_ENGINEER_SOURCE into its Ubuntu path (the /p flag in WSLENV), so no
     # path is spliced into the script and no working directory is relied on (--cd can fall back to home, and a
@@ -130,7 +130,7 @@ bash $tmp $@; status=$?; rm -f $tmp; exit $status
     try { $code = Invoke-Linux $Distro $command $LinuxSource }
     finally { $env:POCKET_ENGINEER_SOURCE = $oldSource; $env:WSLENV = $oldWslenv }
     if ($code -ne 0) {
-        Fail 'Pocket Engineer did not finish installing. Read the message above, then run "Install Engineer" again.'
+        Fail-Rerun 'Pocket Engineer did not finish installing. Read the message above.'
     }
     Say ''
     Say 'Step 5: your USAi key.' 'Cyan'

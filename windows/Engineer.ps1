@@ -40,7 +40,7 @@ switch ($Action) {
                 -ArgumentList (Get-WslArguments $distro "$Launcher dashboard $DashboardPort")
             $deadline = (Get-Date).AddSeconds(60)
             while (-not (Test-Dashboard)) {
-                if ($dashboard.HasExited -or (Get-Date) -gt $deadline) { Fail 'The dashboard did not start. Run "Install Engineer" again.' }
+                if ($dashboard.HasExited -or (Get-Date) -gt $deadline) { Fail-Rerun 'The dashboard did not start.' }
                 Start-Sleep -Seconds 1
             }
         }
