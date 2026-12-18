@@ -20,3 +20,16 @@ setup and install commands, but not PowerShell itself. After changing
    (`wsl -d Ubuntu-24.04 pkill agentsview`), then break the install (rename the
    `agentsview` binary) and click again. The shortcut reports failure within seconds,
    not after 60 s.
+5. **Zscaler certificate.** Use a test certificate, not a real GSA one. Put it next to
+   **Install Engineer** as `zscaler-root.crt` (or import it into `Cert:\CurrentUser\Root` with
+   a `Zscaler` subject) and run the installer. Check that:
+   - Step 3 prints once, before the certificate message.
+   - `%LOCALAPPDATA%\Engineer\zscaler-root.crt` has only CRLF endings: `Format-Hex` shows
+     `0D 0A` and never `0D 0D 0A`. A teammate can import it (double-click, **Install Certificate**).
+   - In Ubuntu, `cmp /usr/local/share/ca-certificates/zscaler-root.crt` against the PEM with
+     CRs removed (`tr -d '\r' < zscaler-root.crt`) matches byte for byte, and `ls /tmp/tmp.*`
+     shows no leftover from the installer.
+   - With no certificate and no Zscaler, the step says "not needed on this network". With a
+     certificate Ubuntu still rejects, the installer shows the fix steps, waits for Enter and
+     exits with code 1 (`Fail`), as before.
+   - PSScriptAnalyzer (`Invoke-ScriptAnalyzer windows\*.ps1`) reports nothing new.
