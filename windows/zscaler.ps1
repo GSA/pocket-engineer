@@ -52,15 +52,16 @@ except Exception as e:
 }
 
 function Install-UbuntuCert([string]$Distro, [string]$Pem) {
-    $target = '/usr/local/share/ca-certificates/zscaler-root.crt'
-    $command = "tr -d '\r' > /tmp/zscaler-root.crt && { cmp -s /tmp/zscaler-root.crt $target || { install -m 644 /tmp/zscaler-root.crt $target && update-ca-certificates >/dev/null; }; }; status=`$?; rm -f /tmp/zscaler-root.crt; exit `$status"
-    $Pem | & wsl.exe -d $Distro -u root --exec sh -c $command | Out-Null
+    # One root call: $1 is the target. The PEM arrives on stdin with Windows line endings. It goes to a temporary
+    # file (removed on exit); the target is replaced, and the trust list rebuilt, only when it changed.
+    $trust = @'
+t=$(mktemp) || exit 1; trap 'rm -f $t' EXIT; tr -d '\r' > $t && { cmp -s $t $1 || { install -m 644 $t $1 && update-ca-certificates >/dev/null; }; }
+'@
+    $Pem | & wsl.exe -d $Distro -u root --exec sh -c $trust.Trim() sh '/usr/local/share/ca-certificates/zscaler-root.crt' | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail 'Could not add the Zscaler certificate to Ubuntu. Run "Install Engineer" again.' }
 }
 
 function Ensure-ZscalerCert([string]$Distro, [string]$InstallerFolder) {
-    Say ''
-    Say 'Step 3: checking for Zscaler (GSA''s web filter).' 'Cyan'
     $found = Get-CertFromFile $InstallerFolder
     if (-not $found) { $found = Get-CertFromWindows }
 
@@ -68,7 +69,7 @@ function Ensure-ZscalerCert([string]$Distro, [string]$InstallerFolder) {
         $pem = ConvertTo-Pem $found.Certs
         Say "Found the Zscaler certificate in $($found.Source). Adding it to Ubuntu."
         Install-UbuntuCert $Distro $pem
-        [IO.File]::WriteAllText($SavedCert, $pem.Replace("`n", "`r`n"))
+        [IO.File]::WriteAllText($SavedCert, ($pem -replace '\r?\n', "`r`n"))
     }
 
     switch (Test-UbuntuHttps $Distro) {
@@ -89,12 +90,10 @@ function Ensure-ZscalerCert([string]$Distro, [string]$InstallerFolder) {
                 Say 'Ubuntu cannot make secure connections. This usually means Zscaler is on but its certificate was not found.' 'Red'
             }
             Say 'To fix it:' 'Yellow'
-            Say '  1. Ask a teammate who has installed Pocket Engineer for their zscaler-root.crt file.'
-            Say "     (Their installer saved it at $SavedCert on their PC.)"
-            Say "  2. Put it in this folder, next to ""Install Engineer"": $InstallerFolder"
-            Say '  3. Double-click "Install Engineer" again.'
-            Pause-Window
-            exit 1
+            Fail ("  1. Ask a teammate who has installed Pocket Engineer for their zscaler-root.crt file.`n" +
+                "     (Their installer saved it at $SavedCert on their PC.)`n" +
+                "  2. Put it in this folder, next to ""Install Engineer"": $InstallerFolder`n" +
+                '  3. Double-click "Install Engineer" again.')
         }
         default {
             Say 'Could not reach the internet from Ubuntu. Check that you are on the GSA network or VPN.' 'Yellow'

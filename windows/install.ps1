@@ -167,6 +167,8 @@ Say ''
 Copy-Scripts
 Ensure-Wsl
 $distro = Ensure-Ubuntu
+Say ''
+Say 'Step 3: checking for Zscaler (GSA''s web filter).' 'Cyan'
 Ensure-ZscalerCert $distro $InstallerFolder
 $choices = Read-Choices
 Install-Tools $distro $choices

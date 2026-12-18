@@ -144,5 +144,99 @@ class InstallToolsCommand(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
 
+def cert_snippet():
+    match = re.search(r"\$trust = @'\r?\n(.*?)\r?\n'@", source("zscaler.ps1"), re.S)
+    assert match, "the Install-UbuntuCert sh snippet is missing from zscaler.ps1"
+    return match.group(1).strip()
+
+
+# Synthetic stand-in for a certificate; the bytes are not a real certificate.
+FAKE_BODY = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=\n" * 3
+FAKE_PEM = f"-----BEGIN CERTIFICATE-----\n{FAKE_BODY}-----END CERTIFICATE-----\n"
+
+
+class InstallUbuntuCertCommand(unittest.TestCase):
+    """Runs the Install-UbuntuCert sh snippet as wsl.exe does (sh -c <snippet> sh [target]) with a stub
+    update-ca-certificates. PowerShell 5.1 sends the PEM with CRLF line endings, which the snippet strips."""
+
+    def setUp(self):
+        shutil.rmtree(SCRATCH, ignore_errors=True)
+        (SCRATCH / "bin").mkdir(parents=True)
+        (SCRATCH / "tmp").mkdir()
+        self.target = SCRATCH / "zscaler-root.crt"
+        self.log = SCRATCH / "update.log"
+        self.stub_update(0)
+
+    def tearDown(self):
+        shutil.rmtree(SCRATCH, ignore_errors=True)
+
+    def stub_update(self, exit_code):
+        stub = SCRATCH / "bin" / "update-ca-certificates"
+        stub.write_text(f'#!/bin/sh\necho run >> "{self.log}"\nexit {exit_code}\n')
+        stub.chmod(0o755)
+
+    def run_snippet(self, pem=FAKE_PEM.replace("\n", "\r\n")):
+        env = dict(os.environ, PATH=f"{SCRATCH / 'bin'}:{os.environ['PATH']}", TMPDIR=str(SCRATCH / "tmp"))
+        return subprocess.run(["sh", "-c", cert_snippet(), "sh", str(self.target)],
+                              input=pem.encode(), env=env, capture_output=True)
+
+    def updates(self):
+        return self.log.read_text().count("run") if self.log.exists() else 0
+
+    def test_a_new_certificate_is_saved_with_unix_endings_and_trusted(self):
+        result = self.run_snippet()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.target.read_bytes(), FAKE_PEM.encode())
+        self.assertEqual(self.updates(), 1)
+
+    def test_an_unchanged_certificate_is_not_trusted_again(self):
+        self.run_snippet()
+        self.assertEqual(self.run_snippet().returncode, 0)
+        self.assertEqual(self.updates(), 1)
+
+    def test_a_changed_certificate_replaces_the_old_one(self):
+        self.target.write_text("old\n")
+        self.assertEqual(self.run_snippet().returncode, 0)
+        self.assertEqual(self.target.read_bytes(), FAKE_PEM.encode())
+        self.assertEqual(self.updates(), 1)
+
+    def test_a_failing_update_is_an_error(self):
+        self.stub_update(1)
+        self.assertNotEqual(self.run_snippet().returncode, 0)
+
+    def test_the_temporary_file_is_removed_on_success_and_failure_and_is_not_a_fixed_name(self):
+        self.run_snippet()
+        self.stub_update(1)
+        self.target.unlink()
+        self.run_snippet()
+        self.assertEqual(list((SCRATCH / "tmp").iterdir()), [])
+        self.assertNotIn("/tmp/zscaler-root.crt", source("zscaler.ps1"))
+
+
+class ZscalerScripts(unittest.TestCase):
+    def test_the_saved_copy_has_only_crlf_endings(self):
+        # InsertLineBreaks already ends each base64 line with CRLF, so the saved copy must normalize
+        # line endings rather than turn every "\n" into "\r\n" (which made "\r\r\n").
+        line = next(l for l in source("zscaler.ps1").splitlines() if "WriteAllText" in l)
+        self.assertNotIn('.Replace("`n"', line)
+        match = re.search(r"-replace '([^']+)', \"`r`n\"", line)
+        self.assertTrue(match, line)
+        mixed = "-----BEGIN CERTIFICATE-----\n" + FAKE_BODY.replace("\n", "\r\n") + "-----END CERTIFICATE-----\n"
+        saved = re.sub(match.group(1), "\r\n", mixed)
+        self.assertEqual(saved, FAKE_PEM.replace("\n", "\r\n"))
+        self.assertNotIn("\r\r", saved)
+        self.assertNotRegex(saved, r"(?<!\r)\n")
+
+    def test_the_certificate_error_stops_through_fail(self):
+        text = source("zscaler.ps1")
+        self.assertNotRegex(text, r"(?m)^\s*exit\b")
+        self.assertNotIn("Pause-Window", text)
+        self.assertRegex(text, r"(?s)\n\s*3 \{.*?\bFail \(")
+
+    def test_the_step_3_heading_is_printed_by_the_installer(self):
+        self.assertNotIn("Step 3", source("zscaler.ps1"))
+        self.assertIn("Step 3: checking for Zscaler", source("install.ps1"))
+
+
 if __name__ == "__main__":
     unittest.main()
