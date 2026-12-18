@@ -14,7 +14,7 @@ function ConvertTo-Pem($Certs) {
     return ($blocks -join "`n") + "`n"
 }
 
-# A file a teammate sent, placed next to "Install Engineer". PEM or DER both work.
+# A file a teammate sent, placed next to the installer. PEM or DER both work.
 function Get-CertFromFile([string]$Folder) {
     foreach ($name in $CertFileNames) {
         $path = Join-Path $Folder $name
@@ -58,7 +58,7 @@ function Install-UbuntuCert([string]$Distro, [string]$Pem) {
 t=$(mktemp) || exit 1; trap 'rm -f $t' EXIT; tr -d '\r' > $t && { cmp -s $t $1 || { install -m 644 $t $1 && update-ca-certificates >/dev/null; }; }
 '@
     $Pem | & wsl.exe -d $Distro -u root --exec sh -c $trust.Trim() sh '/usr/local/share/ca-certificates/zscaler-root.crt' | Out-Null
-    if ($LASTEXITCODE -ne 0) { Fail 'Could not add the Zscaler certificate to Ubuntu. Run "Install Engineer" again.' }
+    if ($LASTEXITCODE -ne 0) { Fail-Rerun 'Could not add the Zscaler certificate to Ubuntu.' }
 }
 
 function Ensure-ZscalerCert([string]$Distro, [string]$InstallerFolder) {
@@ -92,12 +92,12 @@ function Ensure-ZscalerCert([string]$Distro, [string]$InstallerFolder) {
             Say 'To fix it:' 'Yellow'
             Fail ("  1. Ask a teammate who has installed Pocket Engineer for their zscaler-root.crt file.`n" +
                 "     (Their installer saved it at $SavedCert on their PC.)`n" +
-                "  2. Put it in this folder, next to ""Install Engineer"": $InstallerFolder`n" +
-                '  3. Double-click "Install Engineer" again.')
+                "  2. Put it in this folder, next to ""$InstallerName"": $InstallerFolder`n" +
+                "  3. Double-click ""$InstallerName"" again.")
         }
         default {
             Say 'Could not reach the internet from Ubuntu. Check that you are on the GSA network or VPN.' 'Yellow'
-            Say 'Continuing; if the next step fails, fix the connection and run "Install Engineer" again.' 'Yellow'
+            Say "Continuing; if the next step fails, fix the connection and run ""$InstallerName"" again." 'Yellow'
         }
     }
 }
